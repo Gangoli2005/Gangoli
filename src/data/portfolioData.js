@@ -180,7 +180,7 @@ export const projects = [
     description:
       "Full-stack sales, channel commission, and menu profitability analysis of 1,500 food orders (Jan 2025 – Jun 2026) across Bengaluru, Chennai, Hyderabad, and Pune. Processed raw transactional logs in Python and MySQL, validated financial pivots in Excel (₹5.41L revenue, ₹360.36 AOV, ₹1.05L platform commission, 95% delivery rate), and designed a 3-page Power BI report.",
     techTags: ["Python", "MySQL", "Excel", "Power BI", "Sales Analytics"],
-    links: { github: "https://github.com/Gangoli2005/Gangoli", demo: "" },
+    links: { github: "https://github.com/Gangoli2005/Resturent_analysis_excel_report", demo: "" },
     dashboardType: "restaurant",
     powerbiPages: [
       {
