@@ -101,6 +101,26 @@ export const softSkillsList = [
   { name: "Leadership", icon: "🎯", desc: "Leading student initiatives, organizing technical events, and guiding teams toward shared goals." },
 ];
 
+import {
+  ORDER_CITIES,
+  ORDER_ZONES,
+  ORDER_CATEGORIES,
+  ORDER_WEATHERS,
+  ORDER_PAYMENTS,
+  ORDER_SLA_STATUSES,
+  ECOMMERCE_ORDERS,
+} from "./ecommerceOrdersData";
+
+export const ecommerceDashboardDataset = {
+  cities: ORDER_CITIES,
+  zones: ORDER_ZONES,
+  categories: ORDER_CATEGORIES,
+  weathers: ORDER_WEATHERS,
+  payments: ORDER_PAYMENTS,
+  slaStatuses: ORDER_SLA_STATUSES,
+  orders: ECOMMERCE_ORDERS,
+};
+
 export const projects = [
   {
     id: "ecommerce-orders-report",
@@ -111,6 +131,23 @@ export const projects = [
       "End-to-end operational, financial, and SLA performance analysis of 1,200 hyperlocal quick-commerce orders across 6 Indian metro cities (24 dark stores, 23 zones). Combines a multi-tab Excel KPI and pivot model (₹13.87L Net Revenue, ₹3.01L Gross Profit, 54.4% SLA compliance) with a 2-page interactive Power BI dashboard.",
     techTags: ["Power BI", "Advanced Excel", "Pivot Tables", "KPI Modeling", "Data Visualization"],
     links: { github: "https://github.com/Gangoli2005/ECOMMERCE-ORDERS-REPORT", demo: "" },
+    powerbiPages: [
+      {
+        id: "page-1",
+        buttonLabel: "Power BI · Page 1",
+        title: "Page 1 — Financial & Customer Overview",
+        subtitle: "Executive KPIs, Profit & Revenue by Category & City, Unit Price & Rating Mix",
+        image: "/projects/powerbi-1.png",
+      },
+      {
+        id: "page-2",
+        buttonLabel: "Power BI · Page 2",
+        title: "Page 2 — Logistics & Order Trends",
+        subtitle: "SLA Delivery Status, Hourly Order Volume, Weather Impact, Payment & Store Zones",
+        image: "/projects/powerbi-2.png",
+      },
+    ],
+    hasLivePowerBI: true,
     isFlagship: true,
   },
 ];
