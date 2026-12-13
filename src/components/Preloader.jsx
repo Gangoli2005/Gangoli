@@ -5,16 +5,25 @@ import { personalInfo } from '../data/portfolioData'
 const MotionDiv = motion.div
 const MotionSpan = motion.span
 
+function shouldSkipPreloader() {
+  if (typeof window === 'undefined') return true
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+  const isAutomated = navigator.webdriver === true
+  const isCrawler = /bot|googlebot|crawler|spider|bingbot|duckduckbot/i.test(navigator.userAgent || '')
+  return Boolean(reducedMotion || isAutomated || isCrawler)
+}
+
 export default function Preloader() {
-  const [isLoading, setIsLoading] = useState(true)
+  const [isLoading, setIsLoading] = useState(() => !shouldSkipPreloader())
 
   useEffect(() => {
+    if (!isLoading) return
     const timer = setTimeout(() => {
       setIsLoading(false)
-    }, 2200)
+    }, 750)
 
     return () => clearTimeout(timer)
-  }, [])
+  }, [isLoading])
 
   return (
     <AnimatePresence>
@@ -23,13 +32,13 @@ export default function Preloader() {
           key="preloader"
           initial={{ y: 0 }}
           exit={{ y: '-100%' }}
-          transition={{ duration: 1.2, ease: [0.76, 0, 0.24, 1] }}
+          transition={{ duration: 0.55, ease: [0.76, 0, 0.24, 1] }}
           className="fixed inset-0 w-full h-screen bg-[#ff2a2a] z-[100000] flex items-center justify-center overflow-hidden"
         >
           {/* Centered Brand Text with Water Fill Animation */}
           <MotionDiv
             exit={{ opacity: 0, scale: 0.95, y: -20 }}
-            transition={{ duration: 0.4 }}
+            transition={{ duration: 0.3 }}
             className="relative text-5xl md:text-7xl font-black tracking-tighter select-none px-6 text-center"
           >
             {/* Background Faint Text */}
@@ -41,7 +50,7 @@ export default function Preloader() {
             <MotionSpan
               initial={{ clipPath: 'inset(100% 0 0 0)' }}
               animate={{ clipPath: 'inset(0% 0 0 0)' }}
-              transition={{ duration: 1.6, ease: 'easeInOut', delay: 0.2 }}
+              transition={{ duration: 0.65, ease: 'easeInOut', delay: 0.05 }}
               className="absolute inset-0 text-white px-6 text-center"
             >
               {personalInfo.brandName}
