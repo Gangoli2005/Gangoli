@@ -1,8 +1,13 @@
-# CHINAKAMPALLE GANGOLI — Portfolio
+# Gangoli — Chinakampalle Gangoli Data Analyst Portfolio
 
-A high-performance, single-page developer portfolio showcasing data analytics projects, interactive dashboards, and technical competencies.
+A high-performance, single-page developer portfolio showcasing end-to-end data analytics projects, interactive 3-page Power BI dashboards, and technical competencies.
 
 **Live site:** https://chinakampalle-gangoli-portfolio.vercel.app/
+
+## Featured Projects
+
+1. **Employee Performance Dashboard (3-Page Dashboard)** — Built with **Python, MySQL, Excel, and Power BI**. Analyzes 200 employee records across 4 departments and 4 cities, covering compensation KPIs (₹1.90 Cr total payroll, ₹95.8K avg / ₹68.8K median salary), performance ratings, experience bands, and 2015–2025 hiring trends.
+2. **Restaurant Analysis Dashboard (3-Page Dashboard)** — Built with **Python, MySQL, Excel, and Power BI**. Analyzes 1,500 orders across Bengaluru, Chennai, Hyderabad, and Pune (₹5.41L revenue, ₹360.36 AOV), covering channel commissions (Swiggy, Zomato, Direct, Dine-in), delivery operations, menu profitability, and customer retention segments.
 
 ## Tech Stack
 
@@ -19,8 +24,8 @@ A high-performance, single-page developer portfolio showcasing data analytics pr
 Clone the repository and install dependencies:
 
 ```bash
-git clone https://github.com/Gangoli2005/my_portfolio.git
-cd my_portfolio
+git clone https://github.com/Gangoli2005/Gangoli.git
+cd Gangoli
 npm install
 ```
 

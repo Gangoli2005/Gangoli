@@ -102,49 +102,104 @@ export const softSkillsList = [
 ];
 
 import {
-  ORDER_CITIES,
-  ORDER_ZONES,
-  ORDER_CATEGORIES,
-  ORDER_WEATHERS,
-  ORDER_PAYMENTS,
-  ORDER_SLA_STATUSES,
-  ECOMMERCE_ORDERS,
-} from "./ecommerceOrdersData";
+  EMP_DEPARTMENTS,
+  EMP_CITIES,
+  EMP_EDUCATIONS,
+  EMP_RATINGS,
+  EMP_WEEKDAYS,
+  EMPLOYEE_RECORDS,
+} from "./employeePerformanceData";
+import {
+  REST_CITIES,
+  REST_CATEGORIES,
+  REST_FOOD_ITEMS,
+  REST_CHANNELS,
+  REST_STATUSES,
+  REST_CUSTOMER_TYPES,
+  RESTAURANT_ORDERS,
+} from "./restaurantAnalysisData";
 
-export const ecommerceDashboardDataset = {
-  cities: ORDER_CITIES,
-  zones: ORDER_ZONES,
-  categories: ORDER_CATEGORIES,
-  weathers: ORDER_WEATHERS,
-  payments: ORDER_PAYMENTS,
-  slaStatuses: ORDER_SLA_STATUSES,
-  orders: ECOMMERCE_ORDERS,
+export const employeeDashboardDataset = {
+  departments: EMP_DEPARTMENTS,
+  cities: EMP_CITIES,
+  educations: EMP_EDUCATIONS,
+  ratings: EMP_RATINGS,
+  weekdays: EMP_WEEKDAYS,
+  records: EMPLOYEE_RECORDS,
+};
+
+export const restaurantDashboardDataset = {
+  cities: REST_CITIES,
+  categories: REST_CATEGORIES,
+  foodItems: REST_FOOD_ITEMS,
+  channels: REST_CHANNELS,
+  statuses: REST_STATUSES,
+  customerTypes: REST_CUSTOMER_TYPES,
+  orders: RESTAURANT_ORDERS,
 };
 
 export const projects = [
   {
-    id: "ecommerce-orders-report",
+    id: "employee-performance-dashboard",
     number: "01",
-    badge: "🚀 Flagship Project",
-    title: "E-Commerce Orders Report & Quick-Commerce Delivery Analytics",
+    badge: "🚀 Flagship Project · 3-Page Dashboard",
+    title: "Employee Performance Dashboard",
     description:
-      "End-to-end operational, financial, and SLA performance analysis of 1,200 hyperlocal quick-commerce orders across 6 Indian metro cities (24 dark stores, 23 zones). Combines a multi-tab Excel KPI and pivot model (₹13.87L Net Revenue, ₹3.01L Gross Profit, 54.4% SLA compliance) with a 2-page interactive Power BI dashboard.",
-    techTags: ["Power BI", "Advanced Excel", "Pivot Tables", "KPI Modeling", "Data Visualization"],
-    links: { github: "https://github.com/Gangoli2005/ECOMMERCE-ORDERS-REPORT", demo: "" },
+      "End-to-end HR & workforce analytics pipeline covering 200 employees across 4 departments (Sales, Tech, HR, Marketing) and 4 cities (Chennai, Bangalore, Hyderabad, Pune). Cleaned missing values and outliers with Python and MySQL, modeled KPI summaries in Excel (₹1.90 Cr payroll, ₹95.8K avg / ₹68.8K median salary, 7.8 yrs avg experience), and built an interactive 3-page Power BI dashboard.",
+    techTags: ["Python", "MySQL", "Excel", "Power BI", "HR Analytics"],
+    links: { github: "https://github.com/Gangoli2005/Gangoli", demo: "" },
+    dashboardType: "employee",
     powerbiPages: [
       {
-        id: "page-1",
-        buttonLabel: "Power BI · Page 1",
-        title: "Page 1 — Financial & Customer Overview",
-        subtitle: "Executive KPIs, Profit & Revenue by Category & City, Unit Price & Rating Mix",
-        image: "/projects/powerbi-1.png",
+        id: "emp-page-1",
+        buttonLabel: "Page 1 · Workforce & Salary",
+        title: "Page 1 — Workforce & Salary Overview",
+        subtitle: "Headcount, Payroll Distribution by Department, City & Education",
       },
       {
-        id: "page-2",
-        buttonLabel: "Power BI · Page 2",
-        title: "Page 2 — Logistics & Order Trends",
-        subtitle: "SLA Delivery Status, Hourly Order Volume, Weather Impact, Payment & Store Zones",
-        image: "/projects/powerbi-2.png",
+        id: "emp-page-2",
+        buttonLabel: "Page 2 · Performance & Talent",
+        title: "Page 2 — Performance Ratings & Talent Mix",
+        subtitle: "Rating Distribution, Experience Bands, Department & Education Matrices",
+      },
+      {
+        id: "emp-page-3",
+        buttonLabel: "Page 3 · Hiring Trends & Explorer",
+        title: "Page 3 — Hiring Trends & Employee Explorer",
+        subtitle: "2015–2025 Hiring Velocity, Weekday Patterns & Filterable Employee Table",
+      },
+    ],
+    hasLivePowerBI: true,
+    isFlagship: true,
+  },
+  {
+    id: "restaurant-analysis-dashboard",
+    number: "02",
+    badge: "📊 Featured Project · 3-Page Dashboard",
+    title: "Restaurant Analysis Dashboard",
+    description:
+      "Full-stack sales, channel commission, and menu profitability analysis of 1,500 food orders (Jan 2025 – Jun 2026) across Bengaluru, Chennai, Hyderabad, and Pune. Processed raw transactional logs in Python and MySQL, validated financial pivots in Excel (₹5.41L revenue, ₹360.36 AOV, ₹1.05L platform commission, 95% delivery rate), and designed a 3-page Power BI report.",
+    techTags: ["Python", "MySQL", "Excel", "Power BI", "Sales Analytics"],
+    links: { github: "https://github.com/Gangoli2005/Gangoli", demo: "" },
+    dashboardType: "restaurant",
+    powerbiPages: [
+      {
+        id: "rest-page-1",
+        buttonLabel: "Page 1 · Revenue & Cities",
+        title: "Page 1 — Revenue, Cities & Category Overview",
+        subtitle: "Executive KPIs, City & Category Sales, Channel Mix & 18-Month Trend",
+      },
+      {
+        id: "rest-page-2",
+        buttonLabel: "Page 2 · Channels & Operations",
+        title: "Page 2 — Ordering Channels, Commissions & Delivery Ops",
+        subtitle: "Swiggy/Zomato Commissions, Delivery Times, Order Status & Cost Structure",
+      },
+      {
+        id: "rest-page-3",
+        buttonLabel: "Page 3 · Menu & Customers",
+        title: "Page 3 — Menu Performance & Customer Insights",
+        subtitle: "Top Dishes, Customer Retention Segments, Ratings Mix & Item Profitability",
       },
     ],
     hasLivePowerBI: true,

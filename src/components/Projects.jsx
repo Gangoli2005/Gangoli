@@ -1,6 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { ecommerceDashboardDataset, projects, socialLinks } from '../data/portfolioData'
+import {
+  employeeDashboardDataset,
+  projects,
+  restaurantDashboardDataset,
+  socialLinks,
+} from '../data/portfolioData'
 
 const CHART_COLORS = [
   '#3898ff',
@@ -15,17 +20,39 @@ const CHART_COLORS = [
   '#34d399',
 ]
 
-function formatINR(value) {
+const RATING_COLORS = {
+  Excellent: '#10b981',
+  Good: '#3898ff',
+  Average: '#facc15',
+  Poor: '#f87171',
+}
+
+function formatINR(value, decimals = 2) {
   return `₹ ${new Intl.NumberFormat('en-IN', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
   }).format(value)}`
 }
 
 function formatCompact(value) {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(2)}M`
-  if (value >= 1000) return `${(value / 1000).toFixed(1)}K`
+  if (Math.abs(value) >= 10000000) return `${(value / 10000000).toFixed(2)}Cr`
+  if (Math.abs(value) >= 1000000) return `${(value / 1000000).toFixed(2)}M`
+  if (Math.abs(value) >= 1000) return `${(value / 1000).toFixed(1)}K`
   return Number.isInteger(value) ? String(value) : value.toFixed(1)
+}
+
+function computeMedian(values) {
+  if (!values.length) return 0
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0 ? (sorted[mid - 1] + sorted[mid]) / 2 : sorted[mid]
+}
+
+function getExpBand(exp) {
+  if (exp <= 3) return '0–3 yrs'
+  if (exp <= 7) return '4–7 yrs'
+  if (exp <= 11) return '8–11 yrs'
+  return '12–15 yrs'
 }
 
 function GitHubIcon({ className = 'w-4 h-4' }) {
@@ -56,83 +83,104 @@ function PowerBIIcon({ className = 'w-4 h-4' }) {
   )
 }
 
-/**
- * Aggregates the 1,200-order dataset according to active Power BI cross-filters.
- */
-function aggregateEcommerceOrders(dataset, filters) {
-  const { cities, zones, categories, weathers, payments, slaStatuses, orders } = dataset
+function aggregateEmployees(dataset, filters) {
+  const { departments, cities, educations, ratings, weekdays, records } = dataset
 
-  const activeCities = new Set()
-  const profitByCat = new Map()
-  const revenueByCat = new Map()
-  const unitPriceByCat = new Map()
-  const discountByCat = new Map()
-  const profitByCity = new Map()
+  const salaryByDept = new Map()
+  const countByDept = new Map()
+  const salCountByDept = new Map()
+  const salaryByCity = new Map()
   const countByCity = new Map()
+  const countByEdu = new Map()
   const countByRating = new Map()
-  const countBySla = new Map()
-  const countByHour = new Map()
-  const countByPayment = new Map()
-  const countByZone = new Map()
-  const countByWeather = new Map()
+  const salaryByRating = new Map()
+  const salCountByRating = new Map()
+  const countByExpBand = new Map()
+  const countByYear = new Map()
+  const countByWeekday = new Map()
+  const deptRatingMap = new Map()
+  const eduCityMap = new Map()
 
-  let totalOrders = 0
-  let totalRevenue = 0
-  let totalProfit = 0
+  const validSalaries = []
+  const validAges = []
+  const filteredRows = []
+  let totalSalary = 0
+  let totalExp = 0
+  let cleaningFlags = 0
 
-  const addTo = (map, key, amount) => {
-    map.set(key, (map.get(key) || 0) + amount)
-  }
+  const addTo = (map, key, val) => map.set(key, (map.get(key) || 0) + val)
 
-  for (const row of orders) {
-    const [
-      orderHour,
-      cityIdx,
-      zoneIdx,
-      catIdx,
-      unitPrice,
-      discountPct,
-      weatherIdx,
-      paymentIdx,
-      slaIdx,
-      rating,
-      netRev,
-      grossProfit,
-    ] = row
-
+  for (const row of records) {
+    const [empId, name, deptIdx, cityIdx, eduIdx, ratingIdx, exp, age, salary, joinDate, joinYear, wdIdx] = row
+    const dept = departments[deptIdx]
     const city = cities[cityIdx]
-    const zone = zones[zoneIdx]
-    const category = categories[catIdx]
-    const weather = weathers[weatherIdx]
-    const payment = payments[paymentIdx]
-    const sla = slaStatuses[slaIdx]
-    const ratingLabel = rating === 0 ? '(Blank)' : String(rating)
+    const edu = educations[eduIdx]
+    const rating = ratings[ratingIdx]
+    const expBand = getExpBand(exp)
+    const weekday = weekdays[wdIdx]
 
+    if (filters.department && dept !== filters.department) continue
     if (filters.city && city !== filters.city) continue
-    if (filters.category && category !== filters.category) continue
-    if (filters.weather && weather !== filters.weather) continue
-    if (filters.payment && payment !== filters.payment) continue
-    if (filters.sla && sla !== filters.sla) continue
-    if (filters.rating && ratingLabel !== filters.rating) continue
-    if (filters.zone && zone !== filters.zone) continue
+    if (filters.education && edu !== filters.education) continue
+    if (filters.rating && rating !== filters.rating) continue
+    if (filters.expBand && expBand !== filters.expBand) continue
+    if (filters.year && String(joinYear) !== String(filters.year)) continue
 
-    totalOrders += 1
-    totalRevenue += netRev
-    totalProfit += grossProfit
-    activeCities.add(city)
+    filteredRows.push({
+      empId,
+      name,
+      dept,
+      city,
+      edu,
+      rating,
+      exp,
+      age,
+      salary,
+      joinDate,
+      joinYear,
+      weekday,
+    })
 
-    addTo(profitByCat, category, grossProfit)
-    addTo(revenueByCat, category, netRev)
-    addTo(unitPriceByCat, category, unitPrice)
-    addTo(discountByCat, category, discountPct * 100)
-    addTo(profitByCity, city, grossProfit)
+    totalExp += exp
+    addTo(countByDept, dept, 1)
     addTo(countByCity, city, 1)
-    addTo(countByRating, ratingLabel, 1)
-    addTo(countBySla, sla, 1)
-    addTo(countByHour, orderHour, 1)
-    addTo(countByPayment, payment, 1)
-    addTo(countByZone, zone, 1)
-    addTo(countByWeather, weather, 1)
+    addTo(countByEdu, edu, 1)
+    addTo(countByRating, rating, 1)
+    addTo(countByExpBand, expBand, 1)
+    addTo(countByYear, joinYear, 1)
+    addTo(countByWeekday, weekday, 1)
+
+    if (salary !== null) {
+      totalSalary += salary
+      validSalaries.push(salary)
+      addTo(salaryByDept, dept, salary)
+      addTo(salCountByDept, dept, 1)
+      addTo(salaryByCity, city, salary)
+      addTo(salaryByRating, rating, salary)
+      addTo(salCountByRating, rating, 1)
+    }
+
+    if (age !== null && age >= 18 && age <= 80) {
+      validAges.push(age)
+    }
+
+    if (salary === null || age === null || age < 18 || age > 80 || salary > 1000000) {
+      cleaningFlags += 1
+    }
+
+    if (!deptRatingMap.has(dept)) {
+      deptRatingMap.set(dept, { label: dept, Excellent: 0, Good: 0, Average: 0, Poor: 0, total: 0 })
+    }
+    const dr = deptRatingMap.get(dept)
+    dr[rating] += 1
+    dr.total += 1
+
+    if (!eduCityMap.has(city)) {
+      eduCityMap.set(city, { label: city, Bachelors: 0, Masters: 0, Diploma: 0, total: 0 })
+    }
+    const ec = eduCityMap.get(city)
+    ec[edu] += 1
+    ec.total += 1
   }
 
   const toSorted = (map) =>
@@ -140,36 +188,315 @@ function aggregateEcommerceOrders(dataset, filters) {
       .map(([label, value]) => ({ label, value }))
       .sort((a, b) => b.value - a.value)
 
-  const hourlySeries = Array.from({ length: 18 }, (_, i) => {
-    const hour = i + 6
-    return { hour, label: `${String(hour).padStart(2, '0')}:00`, value: countByHour.get(hour) || 0 }
-  })
+  const avgSalaryByDept = Array.from(countByDept.keys())
+    .map((dept) => {
+      const cnt = salCountByDept.get(dept) || 0
+      return { label: dept, value: cnt > 0 ? (salaryByDept.get(dept) || 0) / cnt : 0 }
+    })
+    .sort((a, b) => b.value - a.value)
+
+  const avgSalaryByRating = Array.from(countByRating.keys())
+    .map((rat) => {
+      const cnt = salCountByRating.get(rat) || 0
+      return { label: rat, value: cnt > 0 ? (salaryByRating.get(rat) || 0) / cnt : 0 }
+    })
+    .sort((a, b) => b.value - a.value)
+
+  const expBandsOrder = ['0–3 yrs', '4–7 yrs', '8–11 yrs', '12–15 yrs']
+  const countByExpBandOrdered = expBandsOrder.map((band) => ({
+    label: band,
+    value: countByExpBand.get(band) || 0,
+  }))
+
+  const years = Array.from({ length: 11 }, (_, i) => 2015 + i)
+  const yearlySeries = years.map((yr) => ({
+    key: String(yr),
+    label: String(yr),
+    value: countByYear.get(yr) || 0,
+  }))
+
+  const peakYearObj = yearlySeries.reduce(
+    (best, cur) => (cur.value > best.value ? cur : best),
+    { label: '—', value: 0 },
+  )
+
+  const weekdaySeries = weekdays.map((wd) => ({
+    label: wd,
+    value: countByWeekday.get(wd) || 0,
+  }))
+
+  const headCount = filteredRows.length
+  const avgSalary = validSalaries.length > 0 ? totalSalary / validSalaries.length : 0
+  const medianSalary = computeMedian(validSalaries)
+  const avgExp = headCount > 0 ? totalExp / headCount : 0
+  const avgAge = validAges.length > 0 ? validAges.reduce((s, a) => s + a, 0) / validAges.length : 0
+
+  return {
+    kpis: {
+      headCount,
+      totalSalary,
+      avgSalary,
+      medianSalary,
+      avgExp,
+      avgAge,
+      cleaningFlags,
+      excellentCount: countByRating.get('Excellent') || 0,
+      goodAvgCount: (countByRating.get('Good') || 0) + (countByRating.get('Average') || 0),
+      poorCount: countByRating.get('Poor') || 0,
+      peakYear: peakYearObj,
+    },
+    salaryByDept: toSorted(salaryByDept),
+    countByDept: toSorted(countByDept),
+    avgSalaryByDept,
+    salaryByCity: toSorted(salaryByCity),
+    countByCity: toSorted(countByCity),
+    countByEdu: toSorted(countByEdu),
+    countByRating: toSorted(countByRating),
+    salaryByRating: toSorted(salaryByRating),
+    avgSalaryByRating,
+    countByExpBand: countByExpBandOrdered,
+    yearlySeries,
+    weekdaySeries,
+    deptRatingRows: Array.from(deptRatingMap.values()).sort((a, b) => b.total - a.total),
+    eduCityRows: Array.from(eduCityMap.values()).sort((a, b) => b.total - a.total),
+    filteredRows: filteredRows.sort((a, b) => (b.salary || 0) - (a.salary || 0)),
+  }
+}
+
+function aggregateRestaurantOrders(dataset, filters) {
+  const { cities, categories, foodItems, channels, statuses, customerTypes, orders } = dataset
+
+  const revByCity = new Map()
+  const countByCity = new Map()
+  const packByCity = new Map()
+  const delivSumByCity = new Map()
+  const delivCntByCity = new Map()
+
+  const revByCat = new Map()
+  const countByCat = new Map()
+  const discByCat = new Map()
+
+  const revByChannel = new Map()
+  const countByChannel = new Map()
+  const commByChannel = new Map()
+
+  const countByStatus = new Map()
+  const countByCustomerType = new Map()
+  const countByRating = new Map()
+  const revByMonth = new Map()
+  const foodMap = new Map()
+
+  let totalOrders = 0
+  let totalRevenue = 0
+  let totalDiscount = 0
+  let totalCommission = 0
+  let totalFoodCost = 0
+  let totalPackagingCost = 0
+  let totalRefunds = 0
+  let deliveredCount = 0
+  let delivSum = 0
+  let delivCnt = 0
+  let ratingSum = 0
+  let ratingCnt = 0
+
+  const addTo = (map, key, val) => map.set(key, (map.get(key) || 0) + val)
+
+  for (const row of orders) {
+    const [
+      ,
+      monthKey,
+      cityIdx,
+      catIdx,
+      foodIdx,
+      ,
+      channelIdx,
+      orderValue,
+      discount,
+      commission,
+      foodCost,
+      packagingCost,
+      refundAmount,
+      deliveryTime,
+      rating,
+      statusIdx,
+      customerTypeIdx,
+    ] = row
+
+    const year = monthKey.slice(0, 4)
+    const city = cities[cityIdx]
+    const category = categories[catIdx]
+    const foodItem = foodItems[foodIdx]
+    const channel = channels[channelIdx]
+    const status = statuses[statusIdx]
+    const customerType = customerTypes[customerTypeIdx]
+    const ratingLabel = rating === 0 ? '(Blank)' : `${rating}★`
+
+    if (filters.city && city !== filters.city) continue
+    if (filters.category && category !== filters.category) continue
+    if (filters.channel && channel !== filters.channel) continue
+    if (filters.status && status !== filters.status) continue
+    if (filters.customerType && customerType !== filters.customerType) continue
+    if (filters.rating && ratingLabel !== filters.rating) continue
+    if (filters.year && year !== filters.year) continue
+    if (filters.month && monthKey !== filters.month) continue
+    if (filters.foodItem && foodItem !== filters.foodItem) continue
+
+    totalOrders += 1
+    totalRevenue += orderValue
+    totalDiscount += discount
+    totalCommission += commission
+    totalFoodCost += foodCost
+    totalPackagingCost += packagingCost
+    totalRefunds += refundAmount
+
+    if (status === 'Delivered') deliveredCount += 1
+    if (deliveryTime !== null && deliveryTime > 0) {
+      delivSum += deliveryTime
+      delivCnt += 1
+      addTo(delivSumByCity, city, deliveryTime)
+      addTo(delivCntByCity, city, 1)
+    }
+    if (rating > 0) {
+      ratingSum += rating
+      ratingCnt += 1
+    }
+
+    addTo(revByCity, city, orderValue)
+    addTo(countByCity, city, 1)
+    addTo(packByCity, city, packagingCost)
+
+    addTo(revByCat, category, orderValue)
+    addTo(countByCat, category, 1)
+    addTo(discByCat, category, discount)
+
+    addTo(revByChannel, channel, orderValue)
+    addTo(countByChannel, channel, 1)
+    addTo(commByChannel, channel, commission)
+
+    addTo(countByStatus, status, 1)
+    addTo(countByCustomerType, customerType, 1)
+    addTo(countByRating, ratingLabel, 1)
+    addTo(revByMonth, monthKey, orderValue)
+
+    if (!foodMap.has(foodItem)) {
+      foodMap.set(foodItem, {
+        foodItem,
+        category,
+        orders: 0,
+        revenue: 0,
+        foodCost: 0,
+        ratingSum: 0,
+        ratingCount: 0,
+      })
+    }
+    const fObj = foodMap.get(foodItem)
+    fObj.orders += 1
+    fObj.revenue += orderValue
+    fObj.foodCost += foodCost
+    if (rating > 0) {
+      fObj.ratingSum += rating
+      fObj.ratingCount += 1
+    }
+  }
+
+  const toSorted = (map) =>
+    Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value)
+
+  const months = [
+    '2025-01', '2025-02', '2025-03', '2025-04', '2025-05', '2025-06',
+    '2025-07', '2025-08', '2025-09', '2025-10', '2025-11', '2025-12',
+    '2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06',
+  ]
+  const monthlySeries = months.map((m) => ({
+    key: m,
+    label: m.slice(2),
+    value: revByMonth.get(m) || 0,
+  }))
+
+  const avgDelivByCity = cities
+    .map((city) => {
+      const cnt = delivCntByCity.get(city) || 0
+      return { label: city, value: cnt > 0 ? (delivSumByCity.get(city) || 0) / cnt : 0 }
+    })
+    .filter((d) => d.value > 0)
+    .sort((a, b) => b.value - a.value)
+
+  const ratingOrder = ['5★', '4★', '3★', '2★', '1★', '(Blank)']
+  const ratingSeries = ratingOrder
+    .map((r) => ({ label: r, value: countByRating.get(r) || 0 }))
+    .filter((r) => r.value > 0)
+
+  const foodList = Array.from(foodMap.values()).map((f) => ({
+    ...f,
+    avgRating: f.ratingCount > 0 ? f.ratingSum / f.ratingCount : 0,
+    marginPct: f.revenue > 0 ? ((f.revenue - f.foodCost) / f.revenue) * 100 : 0,
+  }))
+  const topFoodsByRev = [...foodList]
+    .sort((a, b) => b.revenue - a.revenue)
+    .slice(0, 8)
+    .map((f) => ({ label: f.foodItem, value: f.revenue }))
+  const topFoodsByOrders = [...foodList]
+    .sort((a, b) => b.orders - a.orders)
+    .slice(0, 8)
+    .map((f) => ({ label: f.foodItem, value: f.orders }))
+
+  const costBreakdown = [
+    { label: 'Food Cost', value: totalFoodCost },
+    { label: 'Commission', value: totalCommission },
+    { label: 'Discount', value: totalDiscount },
+    { label: 'Packaging', value: totalPackagingCost },
+    { label: 'Refunds', value: totalRefunds },
+  ].filter((c) => c.value > 0)
+
+  const netContribution = totalRevenue - totalFoodCost - totalPackagingCost - totalCommission - totalRefunds
+  const returningAndLoyal = (countByCustomerType.get('Returning') || 0) + (countByCustomerType.get('Loyal') || 0)
 
   return {
     kpis: {
       totalOrders,
-      totalCities: activeCities.size,
       totalRevenue,
-      totalProfit,
+      avgOrderValue: totalOrders > 0 ? totalRevenue / totalOrders : 0,
+      netContribution,
+      totalDiscount,
+      totalCommission,
+      totalFoodCost,
+      totalPackagingCost,
+      totalRefunds,
+      deliverySuccessRate: totalOrders > 0 ? (deliveredCount / totalOrders) * 100 : 0,
+      avgDeliveryTime: delivCnt > 0 ? delivSum / delivCnt : 0,
+      avgRating: ratingCnt > 0 ? ratingSum / ratingCnt : 0,
+      returningAndLoyal,
+      returningShare: totalOrders > 0 ? (returningAndLoyal / totalOrders) * 100 : 0,
+      topDish: topFoodsByRev[0] || { label: '—', value: 0 },
     },
-    profitByCat: toSorted(profitByCat),
-    revenueByCat: toSorted(revenueByCat),
-    unitPriceByCat: toSorted(unitPriceByCat),
-    discountByCat: toSorted(discountByCat),
-    profitByCity: toSorted(profitByCity),
+    revByCity: toSorted(revByCity),
     countByCity: toSorted(countByCity),
-    countByRating: toSorted(countByRating),
-    countBySla: toSorted(countBySla),
-    countByPayment: toSorted(countByPayment),
-    countByZone: toSorted(countByZone),
-    countByWeather: toSorted(countByWeather),
-    hourlySeries,
+    packByCity: toSorted(packByCity),
+    avgDelivByCity,
+    revByCat: toSorted(revByCat),
+    countByCat: toSorted(countByCat),
+    discByCat: toSorted(discByCat),
+    revByChannel: toSorted(revByChannel),
+    countByChannel: toSorted(countByChannel),
+    commByChannel: toSorted(commByChannel),
+    countByStatus: toSorted(countByStatus),
+    countByCustomerType: toSorted(countByCustomerType),
+    ratingSeries,
+    monthlySeries,
+    costBreakdown,
+    topFoodsByRev,
+    topFoodsByOrders,
+    foodTableRows: [...foodList].sort((a, b) => b.revenue - a.revenue),
   }
 }
 
-function ChartCard({ title, subtitle, children }) {
+function ChartCard({ title, subtitle, children, className = '' }) {
   return (
-    <div className="rounded-lg bg-[#191919] border border-white/10 p-3.5 flex flex-col justify-between min-h-[210px]">
+    <div
+      className={`rounded-lg bg-[#191919] border border-white/10 p-3.5 flex flex-col justify-between min-h-[215px] ${className}`}
+    >
       <div className="mb-2">
         <h4 className="text-xs font-bold text-white leading-tight">{title}</h4>
         <p className="text-[11px] text-white/50">{subtitle}</p>
@@ -184,7 +511,7 @@ function VerticalBarChart({ title, subtitle, items, formatValue = formatCompact,
 
   return (
     <ChartCard title={title} subtitle={subtitle}>
-      <div className="flex items-end gap-2 h-36 pt-4">
+      <div className="flex items-end gap-1.5 sm:gap-2 h-36 pt-4">
         {items.map((item) => {
           const heightPct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 6 : 0)
           const isSelected = activeKey === item.label
@@ -194,9 +521,9 @@ function VerticalBarChart({ title, subtitle, items, formatValue = formatCompact,
             <button
               key={item.label}
               type="button"
-              onClick={() => onSelect(item.label)}
+              onClick={() => onSelect && onSelect(item.label)}
               title={`${item.label}: ${formatValue(item.value)}`}
-              className={`flex-1 flex flex-col items-center justify-end h-full group cursor-pointer transition-opacity ${
+              className={`flex-1 min-w-0 flex flex-col items-center justify-end h-full group cursor-pointer transition-opacity ${
                 isDimmed ? 'opacity-35 hover:opacity-75' : 'opacity-100'
               }`}
             >
@@ -239,13 +566,13 @@ function HorizontalBarChart({ title, subtitle, items, formatValue = formatCompac
             <button
               key={item.label}
               type="button"
-              onClick={() => onSelect(item.label)}
+              onClick={() => onSelect && onSelect(item.label)}
               title={`${item.label}: ${formatValue(item.value)}`}
               className={`flex items-center gap-2 text-left group cursor-pointer transition-opacity ${
                 isDimmed ? 'opacity-35 hover:opacity-75' : 'opacity-100'
               }`}
             >
-              <span className="w-20 shrink-0 text-[10px] text-white/70 truncate group-hover:text-white">
+              <span className="w-24 shrink-0 text-[10px] text-white/70 truncate group-hover:text-white">
                 {item.label}
               </span>
               <div className="flex-1 h-3.5 bg-white/5 rounded overflow-hidden">
@@ -256,7 +583,7 @@ function HorizontalBarChart({ title, subtitle, items, formatValue = formatCompac
                   style={{ width: `${widthPct}%` }}
                 />
               </div>
-              <span className="w-10 shrink-0 text-right text-[10px] font-semibold text-white/75">
+              <span className="w-12 shrink-0 text-right text-[10px] font-semibold text-white/75">
                 {formatCompact(item.value)}
               </span>
             </button>
@@ -328,7 +655,7 @@ function PieOrDonutChart({
         share,
         start,
         end,
-        color: CHART_COLORS[idx % CHART_COLORS.length],
+        color: RATING_COLORS[item.label] || CHART_COLORS[idx % CHART_COLORS.length],
       }
     })
   }, [items, total])
@@ -348,7 +675,7 @@ function PieOrDonutChart({
               stroke={innerRadius > 0 ? slices[0].color : 'none'}
               strokeWidth={innerRadius > 0 ? rOuter - innerRadius : 0}
               className="cursor-pointer"
-              onClick={() => onSelect(slices[0].label)}
+              onClick={() => onSelect && onSelect(slices[0].label)}
               onMouseEnter={() => setHovered(slices[0])}
               onMouseLeave={() => setHovered(null)}
             />
@@ -365,7 +692,7 @@ function PieOrDonutChart({
                   strokeWidth={1.2}
                   opacity={isDimmed ? 0.35 : 1}
                   className="cursor-pointer transition-opacity duration-200 hover:opacity-90"
-                  onClick={() => onSelect(slice.label)}
+                  onClick={() => onSelect && onSelect(slice.label)}
                   onMouseEnter={() => setHovered(slice)}
                   onMouseLeave={() => setHovered(null)}
                 />
@@ -387,7 +714,7 @@ function PieOrDonutChart({
               <button
                 key={slice.label}
                 type="button"
-                onClick={() => onSelect(slice.label)}
+                onClick={() => onSelect && onSelect(slice.label)}
                 onMouseEnter={() => setHovered(slice)}
                 onMouseLeave={() => setHovered(null)}
                 title={`${slice.label}: ${formatValue(slice.value)} (${(slice.share * 100).toFixed(1)}%)`}
@@ -409,7 +736,7 @@ function PieOrDonutChart({
             )
           })}
           {slices.length > maxLegend && (
-            <p className="text-[9px] text-white/40 pl-3.5">+{slices.length - maxLegend} more zones (hover chart)</p>
+            <p className="text-[9px] text-white/40 pl-3.5">+{slices.length - maxLegend} more (hover chart)</p>
           )}
         </div>
       </div>
@@ -425,11 +752,19 @@ function PieOrDonutChart({
   )
 }
 
-function HourlyLineChart({ title, subtitle, points }) {
+function TrendLineChart({
+  title,
+  subtitle,
+  points,
+  formatPointValue,
+  activeKey,
+  onSelect,
+  gradientId,
+}) {
   const [hoveredIdx, setHoveredIdx] = useState(null)
   const width = 300
   const height = 115
-  const padX = 16
+  const padX = 14
   const padY = 14
   const maxVal = Math.max(...points.map((p) => p.value), 1)
   const minVal = Math.min(...points.map((p) => p.value), 0)
@@ -442,51 +777,122 @@ function HourlyLineChart({ title, subtitle, points }) {
   })
 
   const linePath = coords.map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`).join(' ')
-  const areaPath = `${linePath} L ${coords[coords.length - 1].x} ${height - padY} L ${coords[0].x} ${height - padY} Z`
-  const activePt = hoveredIdx !== null ? coords[hoveredIdx] : null
+  const areaPath =
+    coords.length > 0
+      ? `${linePath} L ${coords[coords.length - 1].x} ${height - padY} L ${coords[0].x} ${height - padY} Z`
+      : ''
+  const activePt = hoveredIdx !== null ? coords[hoveredIdx] : coords.find((c) => c.key === activeKey)
 
   return (
     <ChartCard title={title} subtitle={subtitle}>
       <div className="my-auto">
         <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-32 overflow-visible">
           <defs>
-            <linearGradient id="hourlyAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" stopColor="#3898ff" stopOpacity="0.35" />
               <stop offset="100%" stopColor="#3898ff" stopOpacity="0.02" />
             </linearGradient>
           </defs>
-          <path d={areaPath} fill="url(#hourlyAreaGrad)" />
-          <path d={linePath} fill="none" stroke="#3898ff" strokeWidth="2.2" strokeLinejoin="round" />
-          {coords.map((pt, idx) => (
-            <g
-              key={pt.hour}
-              onMouseEnter={() => setHoveredIdx(idx)}
-              onMouseLeave={() => setHoveredIdx(null)}
-              className="cursor-pointer"
-            >
-              <circle cx={pt.x} cy={pt.y} r={8} fill="transparent" />
-              <circle
-                cx={pt.x}
-                cy={pt.y}
-                r={hoveredIdx === idx ? 4 : 2.2}
-                fill={hoveredIdx === idx ? '#ff2a2a' : '#3898ff'}
-              />
-            </g>
-          ))}
+          {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+          {linePath && <path d={linePath} fill="none" stroke="#3898ff" strokeWidth="2.2" strokeLinejoin="round" />}
+          {coords.map((pt, idx) => {
+            const isSelected = activeKey && pt.key === activeKey
+            const isActive = hoveredIdx === idx || isSelected
+            return (
+              <g
+                key={pt.key}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() => setHoveredIdx(null)}
+                onClick={() => onSelect && onSelect(pt.key)}
+                className="cursor-pointer"
+              >
+                <circle cx={pt.x} cy={pt.y} r={8} fill="transparent" />
+                <circle
+                  cx={pt.x}
+                  cy={pt.y}
+                  r={isActive ? 4.2 : 2.3}
+                  fill={isActive ? '#ff2a2a' : '#3898ff'}
+                />
+              </g>
+            )
+          })}
         </svg>
-        <div className="flex items-center justify-between text-[10px] text-white/50 px-1">
-          <span>06:00</span>
-          <span className="text-white/80 font-semibold">
-            {activePt ? `${activePt.label}: ${activePt.value} orders` : 'Hover points for hourly orders'}
+        <div className="flex items-center justify-between text-[10px] text-white/50 px-1 gap-2">
+          <span>{points[0]?.label || ''}</span>
+          <span className="text-white/80 font-semibold truncate">
+            {activePt ? `${activePt.label}: ${formatPointValue(activePt.value)}` : 'Click or hover points'}
           </span>
-          <span>23:00</span>
+          <span>{points[points.length - 1]?.label || ''}</span>
         </div>
       </div>
     </ChartCard>
   )
 }
 
-function ScreenshotModal({ pages, activeIndex, onSelect, onClose }) {
+function MatrixCard({ title, subtitle, columns, rows, activeRow, onSelectRow }) {
+  return (
+    <ChartCard title={title} subtitle={subtitle}>
+      <div className="overflow-x-auto my-auto">
+        <table className="w-full text-[10px] text-left border-collapse">
+          <thead>
+            <tr className="border-b border-white/10 text-white/55">
+              <th className="py-1.5 pr-2 font-bold">Group</th>
+              {columns.map((col) => (
+                <th key={col} className="py-1.5 px-1.5 font-bold text-right">
+                  {col}
+                </th>
+              ))}
+              <th className="py-1.5 pl-1.5 font-bold text-right text-white/80">Total</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => {
+              const isSelected = activeRow === row.label
+              return (
+                <tr
+                  key={row.label}
+                  onClick={() => onSelectRow && onSelectRow(row.label)}
+                  className={`border-b border-white/5 cursor-pointer transition-colors ${
+                    isSelected ? 'bg-[#ff2a2a]/20 text-white' : 'hover:bg-white/5 text-white/80'
+                  }`}
+                >
+                  <td className="py-1.5 pr-2 font-semibold">{row.label}</td>
+                  {columns.map((col) => (
+                    <td key={col} className="py-1.5 px-1.5 text-right tabular-nums text-white/70">
+                      {row[col]}
+                    </td>
+                  ))}
+                  <td className="py-1.5 pl-1.5 text-right font-bold tabular-nums text-[#3898ff]">
+                    {row.total}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </ChartCard>
+  )
+}
+
+function KpiGrid({ items }) {
+  return (
+    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      {items.map((kpi) => (
+        <div
+          key={kpi.label}
+          className="rounded-lg bg-[#191919] border border-white/10 px-3.5 py-3 text-center"
+        >
+          <p className="text-[10px] font-bold uppercase tracking-wider text-white/55">{kpi.label}</p>
+          <p className="text-base md:text-xl font-black text-white mt-1 tabular-nums truncate">{kpi.value}</p>
+          {kpi.hint && <p className="text-[10px] text-white/45 mt-0.5 truncate">{kpi.hint}</p>}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function FullscreenDashboardModal({ reportTitle, pages, activeIndex, onSelect, onClose, children }) {
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') onClose()
@@ -501,19 +907,21 @@ function ScreenshotModal({ pages, activeIndex, onSelect, onClose }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-4 md:p-8"
+      className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 md:p-6 overflow-y-auto"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-6xl rounded-2xl bg-[#111111] border border-white/15 overflow-hidden shadow-2xl"
+        className="w-full max-w-6xl max-h-[92vh] overflow-y-auto rounded-2xl bg-[#111111] border border-white/15 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 border-b border-white/10">
+        <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 bg-[#151515] border-b border-white/10">
           <div>
-            <h3 className="text-sm md:text-base font-black text-white">{page.title}</h3>
+            <h3 className="text-sm md:text-base font-black text-white">
+              {reportTitle} · {page.title}
+            </h3>
             <p className="text-xs text-white/55">{page.subtitle}</p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {pages.map((p, idx) => (
               <button
                 key={p.id}
@@ -525,72 +933,43 @@ function ScreenshotModal({ pages, activeIndex, onSelect, onClose }) {
                     : 'bg-white/10 text-white/75 hover:bg-white/20'
                 }`}
               >
-                {p.buttonLabel}
+                {`Page ${idx + 1}`}
               </button>
             ))}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close Power BI report preview"
-              className="ml-2 px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white hover:bg-white/20 cursor-pointer"
+              aria-label="Close expanded dashboard"
+              className="ml-1 px-3 py-1.5 rounded-full text-xs font-bold bg-white/10 text-white hover:bg-white/20 cursor-pointer"
             >
               ✕ Close
             </button>
           </div>
         </div>
-        <div className="bg-black p-3 md:p-5">
-          <img
-            src={page.image}
-            alt={page.title}
-            className="w-full h-auto max-h-[76vh] object-contain mx-auto rounded-lg"
-          />
-        </div>
+        <div className="p-4">{children}</div>
       </div>
     </div>,
     document.body,
   )
 }
 
-function LivePowerBIDashboard({
+function DashboardShell({
+  title,
+  footerSummary,
   pages,
   activePageIdx,
   onSelectPage,
-  viewMode,
-  onChangeViewMode,
+  slicers,
+  hasActiveFilter,
+  onClearFilters,
   onOpenModal,
+  children,
 }) {
-  const [filters, setFilters] = useState({
-    city: '',
-    category: '',
-    weather: '',
-    payment: '',
-    sla: '',
-    rating: '',
-    zone: '',
-  })
-
-  const toggleFilter = (key, value) => {
-    setFilters((prev) => ({
-      ...prev,
-      [key]: prev[key] === value ? '' : value,
-    }))
-  }
-
-  const clearFilters = () =>
-    setFilters({ city: '', category: '', weather: '', payment: '', sla: '', rating: '', zone: '' })
-
-  const hasActiveFilter = Object.values(filters).some(Boolean)
-
-  const summary = useMemo(
-    () => aggregateEcommerceOrders(ecommerceDashboardDataset, filters),
-    [filters],
-  )
-
   const activePage = pages[activePageIdx]
 
   return (
-    <div className="mt-6 rounded-xl border border-white/15 bg-[#0d0d0d] overflow-hidden shadow-2xl">
-      {/* Power BI Top Header & Controls */}
+    <div className="rounded-xl border border-white/15 bg-[#0d0d0d] overflow-hidden shadow-2xl">
+      {/* Power BI Top Header & Slicers */}
       <div className="px-4 py-3 bg-[#151515] border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <span className="inline-flex items-center justify-center w-7 h-7 rounded-md bg-amber-400/15 text-amber-400">
@@ -598,240 +977,44 @@ function LivePowerBIDashboard({
           </span>
           <div>
             <p className="text-xs font-black tracking-wide text-white uppercase">
-              ECOMMERCE ORDERS REPORT · {activePage.title}
+              {title} · {activePage.title}
             </p>
             <p className="text-[11px] text-white/50">
-              Click any bar, slice, or filter below to cross-filter all visuals live
+              Click any bar, slice, or slicer below to cross-filter all 3 pages live
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {/* Quick Slicers */}
-          {viewMode === 'live' && (
-            <>
-              <select
-                aria-label="Filter by City"
-                value={filters.city}
-                onChange={(e) => setFilters((prev) => ({ ...prev, city: e.target.value }))}
-                className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
-              >
-                <option value="">All Cities</option>
-                {ecommerceDashboardDataset.cities.map((c) => (
-                  <option key={c} value={c}>
-                    {c}
-                  </option>
-                ))}
-              </select>
-
-              <select
-                aria-label="Filter by Category"
-                value={filters.category}
-                onChange={(e) => setFilters((prev) => ({ ...prev, category: e.target.value }))}
-                className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
-              >
-                <option value="">All Categories</option>
-                {ecommerceDashboardDataset.categories.map((cat) => (
-                  <option key={cat} value={cat}>
-                    {cat}
-                  </option>
-                ))}
-              </select>
-
-              {hasActiveFilter && (
-                <button
-                  type="button"
-                  onClick={clearFilters}
-                  className="px-2.5 py-1 rounded-lg bg-[#ff2a2a]/20 border border-[#ff2a2a]/40 text-[11px] font-bold text-[#ff6b6b] hover:bg-[#ff2a2a]/30 cursor-pointer"
-                >
-                  Clear Filters
-                </button>
-              )}
-            </>
+          {slicers}
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={onClearFilters}
+              className="px-2.5 py-1 rounded-lg bg-[#ff2a2a]/20 border border-[#ff2a2a]/40 text-[11px] font-bold text-[#ff6b6b] hover:bg-[#ff2a2a]/30 cursor-pointer"
+            >
+              Clear Filters
+            </button>
           )}
-
-          {/* Live Interactive vs Original PBIX Screenshot Mode Switch */}
-          <div className="inline-flex rounded-lg bg-black/50 p-0.5 border border-white/10">
+          {onOpenModal && (
             <button
               type="button"
-              onClick={() => onChangeViewMode('live')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
-                viewMode === 'live' ? 'bg-[#ff2a2a] text-white' : 'text-white/60 hover:text-white'
-              }`}
+              onClick={onOpenModal}
+              title="Open full-screen interactive dashboard"
+              className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[11px] font-bold text-white/85 hover:bg-white/20 cursor-pointer"
             >
-              Live Dashboard
+              ⤢ Expand
             </button>
-            <button
-              type="button"
-              onClick={() => onChangeViewMode('screenshot')}
-              className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
-                viewMode === 'screenshot' ? 'bg-[#ff2a2a] text-white' : 'text-white/60 hover:text-white'
-              }`}
-            >
-              PBIX Screenshot
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={onOpenModal}
-            title="Open full-screen Power BI report view"
-            className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-[11px] font-bold text-white/85 hover:bg-white/20 cursor-pointer"
-          >
-            ⤢ Expand
-          </button>
+          )}
         </div>
       </div>
 
-      {/* Dashboard Body */}
-      {viewMode === 'screenshot' ? (
-        <div className="p-4 bg-[#111111]">
-          <button
-            type="button"
-            onClick={onOpenModal}
-            className="w-full block rounded-lg overflow-hidden border border-white/10 hover:border-[#ff2a2a]/50 transition-colors cursor-zoom-in"
-          >
-            <img
-              src={activePage.image}
-              alt={activePage.title}
-              className="w-full h-auto object-contain bg-black"
-            />
-          </button>
-        </div>
-      ) : (
-        <div className="p-3.5 md:p-4 space-y-3.5">
-          {/* Executive KPI Cards */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            {[
-              { label: 'TOTAL ORDERS / CUSTOMERS', value: summary.kpis.totalOrders.toLocaleString('en-IN') },
-              { label: 'TOTAL CITIES', value: String(summary.kpis.totalCities) },
-              { label: 'TOTAL REVENUE', value: formatINR(summary.kpis.totalRevenue) },
-              { label: 'TOTAL PROFIT', value: formatINR(summary.kpis.totalProfit) },
-            ].map((kpi) => (
-              <div
-                key={kpi.label}
-                className="rounded-lg bg-[#191919] border border-white/10 px-3.5 py-3 text-center"
-              >
-                <p className="text-[10px] font-bold uppercase tracking-wider text-white/55">
-                  {kpi.label}
-                </p>
-                <p className="text-base md:text-xl font-black text-white mt-1 tabular-nums">
-                  {kpi.value}
-                </p>
-              </div>
-            ))}
-          </div>
-
-          {/* Page 1 vs Page 2 Visuals Grid */}
-          {activePageIdx === 0 ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              <VerticalBarChart
-                title="Total Profit"
-                subtitle="by Product_Category"
-                items={summary.profitByCat}
-                formatValue={formatINR}
-                activeKey={filters.category}
-                onSelect={(val) => toggleFilter('category', val)}
-              />
-              <VerticalBarChart
-                title="Total Revenue"
-                subtitle="by Product_Category"
-                items={summary.revenueByCat}
-                formatValue={formatINR}
-                activeKey={filters.category}
-                onSelect={(val) => toggleFilter('category', val)}
-              />
-              <PieOrDonutChart
-                title="Total Customers"
-                subtitle="by Customer_Rating"
-                items={summary.countByRating}
-                formatValue={(v) => `${v} orders`}
-                innerRadius={28}
-                centerLabel={formatCompact(summary.kpis.totalOrders)}
-                activeKey={filters.rating}
-                onSelect={(val) => toggleFilter('rating', val)}
-              />
-              <PieOrDonutChart
-                title="Total Unit Price"
-                subtitle="by Product_Category"
-                items={summary.unitPriceByCat}
-                formatValue={formatINR}
-                activeKey={filters.category}
-                onSelect={(val) => toggleFilter('category', val)}
-              />
-              <VerticalBarChart
-                title="Total Profit"
-                subtitle="by City"
-                items={summary.profitByCity}
-                formatValue={formatINR}
-                activeKey={filters.city}
-                onSelect={(val) => toggleFilter('city', val)}
-              />
-              <HorizontalBarChart
-                title="No of Customers"
-                subtitle="by City"
-                items={summary.countByCity}
-                formatValue={(v) => `${v} orders`}
-                activeKey={filters.city}
-                onSelect={(val) => toggleFilter('city', val)}
-              />
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              <PieOrDonutChart
-                title="Discount Percentage"
-                subtitle="by Product_Category"
-                items={summary.discountByCat}
-                formatValue={(v) => `${v.toFixed(1)}% pts`}
-                activeKey={filters.category}
-                onSelect={(val) => toggleFilter('category', val)}
-              />
-              <HorizontalBarChart
-                title="No of Orders"
-                subtitle="by Delivery Status"
-                items={summary.countBySla}
-                formatValue={(v) => `${v} orders`}
-                activeKey={filters.sla}
-                onSelect={(val) => toggleFilter('sla', val)}
-              />
-              <HourlyLineChart
-                title="No of Orders"
-                subtitle="by Order_Hour (06:00–23:00)"
-                points={summary.hourlySeries}
-              />
-              <VerticalBarChart
-                title="Total Orders"
-                subtitle="by Payment_Mode"
-                items={summary.countByPayment}
-                formatValue={(v) => `${v} orders`}
-                activeKey={filters.payment}
-                onSelect={(val) => toggleFilter('payment', val)}
-              />
-              <PieOrDonutChart
-                title="Total Customers"
-                subtitle="by Dark_Store_Zone"
-                items={summary.countByZone}
-                formatValue={(v) => `${v} orders`}
-                activeKey={filters.zone}
-                onSelect={(val) => toggleFilter('zone', val)}
-                maxLegend={7}
-              />
-              <HorizontalBarChart
-                title="No of Orders"
-                subtitle="by Weather_Condition"
-                items={summary.countByWeather}
-                formatValue={(v) => `${v} orders`}
-                activeKey={filters.weather}
-                onSelect={(val) => toggleFilter('weather', val)}
-              />
-            </div>
-          )}
-        </div>
-      )}
+      {/* Active Page Body */}
+      <div className="p-3.5 md:p-4 space-y-3.5">{children}</div>
 
       {/* Power BI Bottom Report Page Tabs */}
-      <div className="px-4 py-2 bg-[#151515] border-t border-white/10 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5">
+      <div className="px-4 py-2 bg-[#151515] border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-1.5">
           {pages.map((page, idx) => (
             <button
               key={page.id}
@@ -843,21 +1026,738 @@ function LivePowerBIDashboard({
                   : 'text-white/50 hover:text-white/85 hover:bg-white/5'
               }`}
             >
-              {`REPORT ${idx + 1}`}
+              {`PAGE ${idx + 1}`}
             </button>
           ))}
         </div>
-        <span className="text-[10px] text-white/45 hidden sm:inline">
-          1,200 Orders · 24 Dark Stores · Jan–Oct 2026
-        </span>
+        <span className="text-[10px] text-white/45 hidden sm:inline">{footerSummary}</span>
       </div>
     </div>
   )
 }
 
+function EmployeePerformanceDashboard({ pages, activePageIdx, onSelectPage, onOpenModal, isModal = false }) {
+  const [filters, setFilters] = useState({
+    department: '',
+    city: '',
+    education: '',
+    rating: '',
+    expBand: '',
+    year: '',
+  })
+  const [searchQuery, setSearchQuery] = useState('')
+
+  const toggleFilter = (key, value) => {
+    setFilters((prev) => ({
+      ...prev,
+      [key]: prev[key] === value ? '' : value,
+    }))
+  }
+
+  const clearFilters = () => {
+    setFilters({ department: '', city: '', education: '', rating: '', expBand: '', year: '' })
+    setSearchQuery('')
+  }
+
+  const hasActiveFilter = Object.values(filters).some(Boolean) || searchQuery.trim() !== ''
+  const summary = useMemo(() => aggregateEmployees(employeeDashboardDataset, filters), [filters])
+
+  const tableRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    const rows = q
+      ? summary.filteredRows.filter(
+          (r) =>
+            r.name.toLowerCase().includes(q) ||
+            String(r.empId).includes(q) ||
+            r.dept.toLowerCase().includes(q) ||
+            r.city.toLowerCase().includes(q),
+        )
+      : summary.filteredRows
+    return rows.slice(0, 30)
+  }, [searchQuery, summary.filteredRows])
+
+  const slicers = (
+    <>
+      <select
+        aria-label="Filter by Department"
+        value={filters.department}
+        onChange={(e) => setFilters((prev) => ({ ...prev, department: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Departments</option>
+        {employeeDashboardDataset.departments.map((d) => (
+          <option key={d} value={d}>
+            {d}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filter by City"
+        value={filters.city}
+        onChange={(e) => setFilters((prev) => ({ ...prev, city: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Cities</option>
+        {employeeDashboardDataset.cities.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filter by Performance Rating"
+        value={filters.rating}
+        onChange={(e) => setFilters((prev) => ({ ...prev, rating: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Ratings</option>
+        {employeeDashboardDataset.ratings.map((r) => (
+          <option key={r} value={r}>
+            {r}
+          </option>
+        ))}
+      </select>
+    </>
+  )
+
+  return (
+    <DashboardShell
+      title="EMPLOYEE PERFORMANCE DASHBOARD"
+      footerSummary="200 Employees · 4 Departments · 2015–2025 · Python, MySQL, Excel & Power BI"
+      pages={pages}
+      activePageIdx={activePageIdx}
+      onSelectPage={onSelectPage}
+      slicers={slicers}
+      hasActiveFilter={hasActiveFilter}
+      onClearFilters={clearFilters}
+      onOpenModal={isModal ? null : onOpenModal}
+    >
+      {activePageIdx === 0 && (
+        <>
+          <KpiGrid
+            items={[
+              { label: 'HEAD COUNT', value: summary.kpis.headCount.toLocaleString('en-IN'), hint: 'Active workforce' },
+              { label: 'TOTAL SALARY', value: formatINR(summary.kpis.totalSalary, 0), hint: 'Annual payroll' },
+              { label: 'AVERAGE SALARY', value: formatINR(summary.kpis.avgSalary, 0), hint: 'Mean compensation' },
+              { label: 'MEDIAN SALARY', value: formatINR(summary.kpis.medianSalary, 0), hint: 'Outlier-resistant mid' },
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <VerticalBarChart
+              title="Total Salary"
+              subtitle="by Department"
+              items={summary.salaryByDept}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey={filters.department}
+              onSelect={(val) => toggleFilter('department', val)}
+            />
+            <PieOrDonutChart
+              title="Headcount Share"
+              subtitle="by Department"
+              items={summary.countByDept}
+              formatValue={(v) => `${v} employees`}
+              innerRadius={28}
+              centerLabel={String(summary.kpis.headCount)}
+              activeKey={filters.department}
+              onSelect={(val) => toggleFilter('department', val)}
+            />
+            <VerticalBarChart
+              title="Total Salary"
+              subtitle="by City"
+              items={summary.salaryByCity}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <HorizontalBarChart
+              title="No of Employees"
+              subtitle="by City"
+              items={summary.countByCity}
+              formatValue={(v) => `${v} employees`}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <HorizontalBarChart
+              title="Average Salary"
+              subtitle="by Department"
+              items={summary.avgSalaryByDept}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey={filters.department}
+              onSelect={(val) => toggleFilter('department', val)}
+            />
+            <PieOrDonutChart
+              title="Employees"
+              subtitle="by Education Level"
+              items={summary.countByEdu}
+              formatValue={(v) => `${v} employees`}
+              activeKey={filters.education}
+              onSelect={(val) => toggleFilter('education', val)}
+            />
+          </div>
+        </>
+      )}
+
+      {activePageIdx === 1 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'EXCELLENT RATING',
+                value: String(summary.kpis.excellentCount),
+                hint: `${summary.kpis.headCount ? ((summary.kpis.excellentCount / summary.kpis.headCount) * 100).toFixed(1) : 0}% of workforce`,
+              },
+              {
+                label: 'GOOD & AVERAGE',
+                value: String(summary.kpis.goodAvgCount),
+                hint: 'Core steady performers',
+              },
+              {
+                label: 'POOR / NEEDS REVIEW',
+                value: String(summary.kpis.poorCount),
+                hint: 'Coaching priority',
+              },
+              {
+                label: 'AVG EXPERIENCE',
+                value: `${summary.kpis.avgExp.toFixed(2)} yrs`,
+                hint: 'Tenure depth',
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <PieOrDonutChart
+              title="Performance Rating"
+              subtitle="Headcount distribution"
+              items={summary.countByRating}
+              formatValue={(v) => `${v} employees`}
+              innerRadius={28}
+              centerLabel={String(summary.kpis.headCount)}
+              activeKey={filters.rating}
+              onSelect={(val) => toggleFilter('rating', val)}
+            />
+            <VerticalBarChart
+              title="Total Salary"
+              subtitle="by Performance Rating"
+              items={summary.salaryByRating}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey={filters.rating}
+              onSelect={(val) => toggleFilter('rating', val)}
+            />
+            <HorizontalBarChart
+              title="Average Salary"
+              subtitle="by Performance Rating"
+              items={summary.avgSalaryByRating}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey={filters.rating}
+              onSelect={(val) => toggleFilter('rating', val)}
+            />
+            <VerticalBarChart
+              title="Headcount"
+              subtitle="by Experience Band"
+              items={summary.countByExpBand}
+              formatValue={(v) => `${v} employees`}
+              activeKey={filters.expBand}
+              onSelect={(val) => toggleFilter('expBand', val)}
+            />
+            <MatrixCard
+              title="Department × Rating"
+              subtitle="Click a row to filter department"
+              columns={['Excellent', 'Good', 'Average', 'Poor']}
+              rows={summary.deptRatingRows}
+              activeRow={filters.department}
+              onSelectRow={(val) => toggleFilter('department', val)}
+            />
+            <MatrixCard
+              title="City × Education"
+              subtitle="Click a row to filter city"
+              columns={['Bachelors', 'Masters', 'Diploma']}
+              rows={summary.eduCityRows}
+              activeRow={filters.city}
+              onSelectRow={(val) => toggleFilter('city', val)}
+            />
+          </div>
+        </>
+      )}
+
+      {activePageIdx === 2 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'PEAK HIRING YEAR',
+                value: `${summary.kpis.peakYear.label} (${summary.kpis.peakYear.value})`,
+                hint: 'Highest intake year',
+              },
+              {
+                label: 'CLEANED AVG AGE',
+                value: `${summary.kpis.avgAge.toFixed(1)} yrs`,
+                hint: 'Valid range 18–80 yrs',
+              },
+              {
+                label: 'DATA AUDIT FLAGS',
+                value: String(summary.kpis.cleaningFlags),
+                hint: 'Nulls & outliers handled',
+              },
+              {
+                label: 'HIRING WINDOW',
+                value: '2015–2025',
+                hint: '11-year workforce history',
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+            <TrendLineChart
+              title="Annual Hiring Trend (2015–2025)"
+              subtitle="Click any year point to filter"
+              points={summary.yearlySeries}
+              formatPointValue={(v) => `${v} hires`}
+              activeKey={filters.year}
+              onSelect={(yr) => toggleFilter('year', yr)}
+              gradientId="empHiringGrad"
+            />
+            <VerticalBarChart
+              title="Hiring Volume by Join Weekday"
+              subtitle="Distribution across Sun–Sat"
+              items={summary.weekdaySeries}
+              formatValue={(v) => `${v} hires`}
+              activeKey=""
+              onSelect={null}
+            />
+          </div>
+          <div className="rounded-lg bg-[#191919] border border-white/10 p-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div>
+                <h4 className="text-xs font-bold text-white">Employee Directory & Salary Audit</h4>
+                <p className="text-[11px] text-white/50">
+                  Showing {tableRows.length} of {summary.filteredRows.length} matching records (sorted by salary)
+                </p>
+              </div>
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search name, ID, dept, city..."
+                aria-label="Search employee records"
+                className="px-3 py-1.5 rounded-lg bg-[#111] border border-white/15 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-[#ff2a2a] w-full sm:w-64"
+              />
+            </div>
+            <div className="overflow-x-auto max-h-60 overflow-y-auto">
+              <table className="w-full text-[11px] text-left border-collapse">
+                <thead className="sticky top-0 bg-[#191919] border-b border-white/10 text-white/55">
+                  <tr>
+                    <th className="py-2 pr-3 font-bold">ID</th>
+                    <th className="py-2 pr-3 font-bold">Name</th>
+                    <th className="py-2 pr-3 font-bold">Dept</th>
+                    <th className="py-2 pr-3 font-bold">City</th>
+                    <th className="py-2 pr-3 font-bold">Education</th>
+                    <th className="py-2 pr-3 font-bold">Rating</th>
+                    <th className="py-2 pr-3 font-bold text-right">Exp</th>
+                    <th className="py-2 pr-3 font-bold text-right">Salary</th>
+                    <th className="py-2 font-bold text-right">Joined</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {tableRows.map((emp) => (
+                    <tr key={emp.empId} className="border-b border-white/5 text-white/80 hover:bg-white/5">
+                      <td className="py-1.5 pr-3 font-mono text-white/55">{emp.empId}</td>
+                      <td className="py-1.5 pr-3 font-semibold text-white">{emp.name}</td>
+                      <td className="py-1.5 pr-3">{emp.dept}</td>
+                      <td className="py-1.5 pr-3">{emp.city}</td>
+                      <td className="py-1.5 pr-3 text-white/65">{emp.edu}</td>
+                      <td className="py-1.5 pr-3">
+                        <span
+                          className="px-1.5 py-0.5 rounded text-[10px] font-bold"
+                          style={{
+                            color: RATING_COLORS[emp.rating],
+                            backgroundColor: `${RATING_COLORS[emp.rating]}18`,
+                          }}
+                        >
+                          {emp.rating}
+                        </span>
+                      </td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums">{emp.exp}y</td>
+                      <td className="py-1.5 pr-3 text-right tabular-nums font-semibold">
+                        {emp.salary === null ? (
+                          <span className="text-amber-400">Missing</span>
+                        ) : (
+                          formatINR(emp.salary, 0)
+                        )}
+                      </td>
+                      <td className="py-1.5 text-right font-mono text-white/55">{emp.joinDate}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </>
+      )}
+    </DashboardShell>
+  )
+}
+
+function RestaurantAnalysisDashboard({ pages, activePageIdx, onSelectPage, onOpenModal, isModal = false }) {
+  const [filters, setFilters] = useState({
+    city: '',
+    category: '',
+    channel: '',
+    status: '',
+    customerType: '',
+    rating: '',
+    year: '',
+    month: '',
+    foodItem: '',
+  })
+
+  const toggleFilter = (key, value) => {
+    setFilters((prev) => ({
+      ...prev,
+      [key]: prev[key] === value ? '' : value,
+    }))
+  }
+
+  const clearFilters = () =>
+    setFilters({
+      city: '',
+      category: '',
+      channel: '',
+      status: '',
+      customerType: '',
+      rating: '',
+      year: '',
+      month: '',
+      foodItem: '',
+    })
+
+  const hasActiveFilter = Object.values(filters).some(Boolean)
+  const summary = useMemo(() => aggregateRestaurantOrders(restaurantDashboardDataset, filters), [filters])
+
+  const slicers = (
+    <>
+      <select
+        aria-label="Filter by City"
+        value={filters.city}
+        onChange={(e) => setFilters((prev) => ({ ...prev, city: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Cities</option>
+        {restaurantDashboardDataset.cities.map((c) => (
+          <option key={c} value={c}>
+            {c}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filter by Category"
+        value={filters.category}
+        onChange={(e) => setFilters((prev) => ({ ...prev, category: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Categories</option>
+        {restaurantDashboardDataset.categories.map((cat) => (
+          <option key={cat} value={cat}>
+            {cat}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filter by Ordering Channel"
+        value={filters.channel}
+        onChange={(e) => setFilters((prev) => ({ ...prev, channel: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Channels</option>
+        {restaurantDashboardDataset.channels.map((ch) => (
+          <option key={ch} value={ch}>
+            {ch}
+          </option>
+        ))}
+      </select>
+
+      <select
+        aria-label="Filter by Year"
+        value={filters.year}
+        onChange={(e) => setFilters((prev) => ({ ...prev, year: e.target.value }))}
+        className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+      >
+        <option value="">All Years</option>
+        <option value="2025">2025</option>
+        <option value="2026">2026</option>
+      </select>
+    </>
+  )
+
+  return (
+    <DashboardShell
+      title="RESTAURANT ANALYSIS DASHBOARD"
+      footerSummary="1,500 Orders · 40 Food Items · 4 Cities · Jan 2025–Jun 2026 · Python, MySQL, Excel & Power BI"
+      pages={pages}
+      activePageIdx={activePageIdx}
+      onSelectPage={onSelectPage}
+      slicers={slicers}
+      hasActiveFilter={hasActiveFilter}
+      onClearFilters={clearFilters}
+      onOpenModal={isModal ? null : onOpenModal}
+    >
+      {activePageIdx === 0 && (
+        <>
+          <KpiGrid
+            items={[
+              { label: 'TOTAL ORDERS', value: summary.kpis.totalOrders.toLocaleString('en-IN'), hint: 'Across 4 cities' },
+              { label: 'TOTAL REVENUE', value: formatINR(summary.kpis.totalRevenue, 2), hint: 'Gross order value' },
+              { label: 'AVERAGE ORDER VALUE', value: formatINR(summary.kpis.avgOrderValue, 2), hint: 'Revenue / Order' },
+              {
+                label: 'NET CONTRIBUTION',
+                value: formatINR(summary.kpis.netContribution, 0),
+                hint: 'After food, pack, comm & refunds',
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <VerticalBarChart
+              title="Total Revenue"
+              subtitle="by City"
+              items={summary.revByCity}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <PieOrDonutChart
+              title="Orders Share"
+              subtitle="by City"
+              items={summary.countByCity}
+              formatValue={(v) => `${v} orders`}
+              innerRadius={28}
+              centerLabel={formatCompact(summary.kpis.totalOrders)}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <HorizontalBarChart
+              title="Total Revenue"
+              subtitle="by Food Category"
+              items={summary.revByCat}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.category}
+              onSelect={(val) => toggleFilter('category', val)}
+            />
+            <VerticalBarChart
+              title="Total Orders"
+              subtitle="by Food Category"
+              items={summary.countByCat}
+              formatValue={(v) => `${v} orders`}
+              activeKey={filters.category}
+              onSelect={(val) => toggleFilter('category', val)}
+            />
+            <VerticalBarChart
+              title="Total Revenue"
+              subtitle="by Ordering Channel"
+              items={summary.revByChannel}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.channel}
+              onSelect={(val) => toggleFilter('channel', val)}
+            />
+            <TrendLineChart
+              title="Monthly Revenue Trend"
+              subtitle="Jan 2025 – Jun 2026 (click month)"
+              points={summary.monthlySeries}
+              formatPointValue={(v) => formatINR(v, 0)}
+              activeKey={filters.month}
+              onSelect={(m) => toggleFilter('month', m)}
+              gradientId="restMonthlyGrad"
+            />
+          </div>
+        </>
+      )}
+
+      {activePageIdx === 1 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'PLATFORM COMMISSION',
+                value: formatINR(summary.kpis.totalCommission, 0),
+                hint: 'Swiggy, Zomato & Direct fees',
+              },
+              { label: 'FOOD COST', value: formatINR(summary.kpis.totalFoodCost, 0), hint: 'Direct COGS' },
+              {
+                label: 'PACKAGING COST',
+                value: formatINR(summary.kpis.totalPackagingCost, 0),
+                hint: 'Order packaging spend',
+              },
+              {
+                label: 'AVG DELIVERY TIME',
+                value: `${summary.kpis.avgDeliveryTime.toFixed(1)} min`,
+                hint: `${summary.kpis.deliverySuccessRate.toFixed(1)}% delivered`,
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <PieOrDonutChart
+              title="Orders Mix"
+              subtitle="by Ordering Channel"
+              items={summary.countByChannel}
+              formatValue={(v) => `${v} orders`}
+              innerRadius={28}
+              centerLabel={formatCompact(summary.kpis.totalOrders)}
+              activeKey={filters.channel}
+              onSelect={(val) => toggleFilter('channel', val)}
+            />
+            <VerticalBarChart
+              title="Platform Commission"
+              subtitle="by Ordering Channel"
+              items={summary.commByChannel}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.channel}
+              onSelect={(val) => toggleFilter('channel', val)}
+            />
+            <HorizontalBarChart
+              title="Order Status"
+              subtitle="Delivered / Cancelled / Refunded"
+              items={summary.countByStatus}
+              formatValue={(v) => `${v} orders`}
+              activeKey={filters.status}
+              onSelect={(val) => toggleFilter('status', val)}
+            />
+            <VerticalBarChart
+              title="Packaging Cost"
+              subtitle="by City"
+              items={summary.packByCity}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <HorizontalBarChart
+              title="Avg Delivery Time (min)"
+              subtitle="by City (valid delivery orders)"
+              items={summary.avgDelivByCity}
+              formatValue={(v) => `${v.toFixed(1)} min`}
+              activeKey={filters.city}
+              onSelect={(val) => toggleFilter('city', val)}
+            />
+            <PieOrDonutChart
+              title="Cost & Discount Structure"
+              subtitle="Food, Commission, Discount, Pack & Refunds"
+              items={summary.costBreakdown}
+              formatValue={(v) => formatINR(v, 0)}
+              activeKey=""
+              onSelect={null}
+            />
+          </div>
+        </>
+      )}
+
+      {activePageIdx === 2 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'RETURNING + LOYAL',
+                value: summary.kpis.returningAndLoyal.toLocaleString('en-IN'),
+                hint: `${summary.kpis.returningShare.toFixed(1)}% repeat customer base`,
+              },
+              { label: 'TOTAL DISCOUNTS', value: formatINR(summary.kpis.totalDiscount, 0), hint: 'Promotional spend' },
+              { label: 'AVG CUSTOMER RATING', value: `${summary.kpis.avgRating.toFixed(2)} ★`, hint: 'Rated orders average' },
+              {
+                label: 'TOP REVENUE DISH',
+                value: summary.kpis.topDish.label,
+                hint: formatINR(summary.kpis.topDish.value, 0),
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            <HorizontalBarChart
+              title="Top 8 Food Items"
+              subtitle="by Total Revenue (click dish)"
+              items={summary.topFoodsByRev}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.foodItem}
+              onSelect={(val) => toggleFilter('foodItem', val)}
+            />
+            <HorizontalBarChart
+              title="Top 8 Food Items"
+              subtitle="by Order Count (click dish)"
+              items={summary.topFoodsByOrders}
+              formatValue={(v) => `${v} orders`}
+              activeKey={filters.foodItem}
+              onSelect={(val) => toggleFilter('foodItem', val)}
+            />
+            <PieOrDonutChart
+              title="Customer Segments"
+              subtitle="Returning / New / Loyal"
+              items={summary.countByCustomerType}
+              formatValue={(v) => `${v} orders`}
+              innerRadius={28}
+              centerLabel={formatCompact(summary.kpis.totalOrders)}
+              activeKey={filters.customerType}
+              onSelect={(val) => toggleFilter('customerType', val)}
+            />
+            <VerticalBarChart
+              title="Customer Ratings"
+              subtitle="1★ to 5★ & Blank"
+              items={summary.ratingSeries}
+              formatValue={(v) => `${v} orders`}
+              activeKey={filters.rating}
+              onSelect={(val) => toggleFilter('rating', val)}
+            />
+            <HorizontalBarChart
+              title="Total Discount"
+              subtitle="by Food Category"
+              items={summary.discByCat}
+              formatValue={(v) => formatINR(v)}
+              activeKey={filters.category}
+              onSelect={(val) => toggleFilter('category', val)}
+            />
+            <div className="rounded-lg bg-[#191919] border border-white/10 p-3.5 flex flex-col min-h-[215px]">
+              <div className="mb-2">
+                <h4 className="text-xs font-bold text-white leading-tight">Menu Profitability Table</h4>
+                <p className="text-[11px] text-white/50">Click any dish to cross-filter</p>
+              </div>
+              <div className="overflow-y-auto max-h-40 pr-1">
+                <table className="w-full text-[10px] text-left border-collapse">
+                  <thead className="sticky top-0 bg-[#191919] border-b border-white/10 text-white/55">
+                    <tr>
+                      <th className="py-1 pr-2 font-bold">Item</th>
+                      <th className="py-1 px-1 text-right font-bold">Orders</th>
+                      <th className="py-1 px-1 text-right font-bold">Rev</th>
+                      <th className="py-1 pl-1 text-right font-bold">Margin</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {summary.foodTableRows.map((item) => {
+                      const isSelected = filters.foodItem === item.foodItem
+                      return (
+                        <tr
+                          key={item.foodItem}
+                          onClick={() => toggleFilter('foodItem', item.foodItem)}
+                          className={`border-b border-white/5 cursor-pointer ${
+                            isSelected ? 'bg-[#ff2a2a]/20 text-white' : 'text-white/80 hover:bg-white/5'
+                          }`}
+                        >
+                          <td className="py-1 pr-2 font-medium truncate max-w-[115px]">{item.foodItem}</td>
+                          <td className="py-1 px-1 text-right tabular-nums">{item.orders}</td>
+                          <td className="py-1 px-1 text-right tabular-nums">{formatCompact(item.revenue)}</td>
+                          <td className="py-1 pl-1 text-right tabular-nums text-emerald-400">
+                            {item.marginPct.toFixed(0)}%
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        </>
+      )}
+    </DashboardShell>
+  )
+}
+
 function ProjectCard({ project, aosDelay }) {
   const [activePageIdx, setActivePageIdx] = useState(0)
-  const [viewMode, setViewMode] = useState('live')
   const [modalOpen, setModalOpen] = useState(false)
   const dashboardRef = useRef(null)
 
@@ -875,6 +1775,29 @@ function ProjectCard({ project, aosDelay }) {
     }
   }
 
+  const renderDashboard = (isModal = false) => {
+    if (project.dashboardType === 'employee') {
+      return (
+        <EmployeePerformanceDashboard
+          pages={powerbiPages}
+          activePageIdx={activePageIdx}
+          onSelectPage={setActivePageIdx}
+          onOpenModal={() => setModalOpen(true)}
+          isModal={isModal}
+        />
+      )
+    }
+    return (
+      <RestaurantAnalysisDashboard
+        pages={powerbiPages}
+        activePageIdx={activePageIdx}
+        onSelectPage={setActivePageIdx}
+        onOpenModal={() => setModalOpen(true)}
+        isModal={isModal}
+      />
+    )
+  }
+
   return (
     <div
       data-aos="fade-up"
@@ -883,14 +1806,12 @@ function ProjectCard({ project, aosDelay }) {
     >
       <div className="rounded-2xl p-6 md:p-8 backdrop-blur-md bg-[#0f0f0f]/90 flex flex-col justify-between h-full">
         <div>
-          {/* Optional Badge */}
           {project.badge && (
             <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-widest bg-red-600/10 text-[#ff2a2a] border border-red-500/20 mb-4 w-fit">
               {project.badge}
             </span>
           )}
 
-          {/* Header Row: Big Number & Title */}
           <div className="flex items-baseline gap-4 mb-3">
             <span className="text-4xl md:text-5xl font-black text-white/10 font-serif italic select-none shrink-0">
               {project.number}
@@ -900,12 +1821,10 @@ function ProjectCard({ project, aosDelay }) {
             </h3>
           </div>
 
-          {/* Description */}
           <p className="text-white/60 text-sm md:text-base leading-relaxed my-4">
             {project.description}
           </p>
 
-          {/* Tech Tag Pills */}
           <div className="flex flex-wrap gap-2 my-4">
             {project.techTags.map((tech) => (
               <span
@@ -918,7 +1837,7 @@ function ProjectCard({ project, aosDelay }) {
           </div>
         </div>
 
-        {/* Action Buttons: GitHub + Power BI Pages beside it */}
+        {/* Action Buttons: GitHub + 3 Power BI Pages */}
         <div className="flex flex-wrap items-center gap-3 mt-4 pt-4 border-t border-white/10">
           {project.links?.github && (
             <a
@@ -932,7 +1851,6 @@ function ProjectCard({ project, aosDelay }) {
             </a>
           )}
 
-          {/* Power BI Page buttons right beside GitHub */}
           {powerbiPages.map((page, idx) => {
             const isActive = activePageIdx === idx
             return (
@@ -952,7 +1870,7 @@ function ProjectCard({ project, aosDelay }) {
             )
           })}
 
-          {project.links?.demo && project.links.demo.trim() !== '' ? (
+          {project.links?.demo && project.links.demo.trim() !== '' && (
             <a
               href={project.links.demo}
               target="_blank"
@@ -962,41 +1880,26 @@ function ProjectCard({ project, aosDelay }) {
               <span>Live Demo</span>
               <ExternalLinkIcon className="w-4 h-4 stroke-current fill-none" />
             </a>
-          ) : (
-            !hasPowerBIPages && (
-              <button
-                type="button"
-                disabled
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-full text-xs md:text-sm font-bold bg-white/5 border border-white/10 text-white/40 cursor-not-allowed select-none"
-              >
-                <span>Demo Coming Soon</span>
-              </button>
-            )
           )}
         </div>
 
-        {/* Embedded Live Power BI Dashboard inside the project card */}
         {project.hasLivePowerBI && hasPowerBIPages && (
-          <div ref={dashboardRef}>
-            <LivePowerBIDashboard
-              pages={powerbiPages}
-              activePageIdx={activePageIdx}
-              onSelectPage={setActivePageIdx}
-              viewMode={viewMode}
-              onChangeViewMode={setViewMode}
-              onOpenModal={() => setModalOpen(true)}
-            />
+          <div ref={dashboardRef} className="mt-6">
+            {renderDashboard(false)}
           </div>
         )}
       </div>
 
       {modalOpen && hasPowerBIPages && (
-        <ScreenshotModal
+        <FullscreenDashboardModal
+          reportTitle={project.title}
           pages={powerbiPages}
           activeIndex={activePageIdx}
           onSelect={setActivePageIdx}
           onClose={() => setModalOpen(false)}
-        />
+        >
+          {renderDashboard(true)}
+        </FullscreenDashboardModal>
       )}
     </div>
   )
@@ -1017,7 +1920,7 @@ export default function Projects() {
           Work that speaks for itself
         </h2>
         <p className="text-white/60 text-sm md:text-base max-w-2xl mx-auto">
-          A showcase of real-world data analytics solutions, interactive dashboards, and business insights.
+          A showcase of real-world data analytics solutions built with Python, MySQL, Excel, and multi-page Power BI dashboards.
         </p>
       </div>
 
