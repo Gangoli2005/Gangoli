@@ -118,6 +118,16 @@ import {
   REST_CUSTOMER_TYPES,
   RESTAURANT_ORDERS,
 } from "./restaurantAnalysisData";
+import {
+  SALES_REGIONS,
+  SALES_CITIES,
+  SALES_SEGMENTS,
+  SALES_CATEGORIES,
+  SALES_PRODUCTS,
+  SALES_PAYMENT_MODES,
+  SALES_PAYMENT_STATUSES,
+  INDIA_SALES_RECORDS,
+} from "./indiaSalesData";
 
 export const employeeDashboardDataset = {
   departments: EMP_DEPARTMENTS,
@@ -136,6 +146,17 @@ export const restaurantDashboardDataset = {
   statuses: REST_STATUSES,
   customerTypes: REST_CUSTOMER_TYPES,
   orders: RESTAURANT_ORDERS,
+};
+
+export const indiaSalesDashboardDataset = {
+  regions: SALES_REGIONS,
+  cities: SALES_CITIES,
+  segments: SALES_SEGMENTS,
+  categories: SALES_CATEGORIES,
+  products: SALES_PRODUCTS,
+  paymentModes: SALES_PAYMENT_MODES,
+  paymentStatuses: SALES_PAYMENT_STATUSES,
+  records: INDIA_SALES_RECORDS,
 };
 
 export const projects = [
@@ -200,6 +221,33 @@ export const projects = [
         buttonLabel: "Page 3 · Menu & Customers",
         title: "Page 3 — Menu Performance & Customer Insights",
         subtitle: "Top Dishes, Customer Retention Segments, Ratings Mix & Item Profitability",
+      },
+    ],
+    hasLivePowerBI: true,
+    isFlagship: true,
+  },
+  {
+    id: "india-sales-performance-dashboard",
+    number: "03",
+    badge: "📈 Featured Project · 2-Page Dashboard",
+    title: "India Sales Performance Dashboard",
+    description:
+      "National B2B & consumer sales analytics across 1,200 orders (Jan 2025 – Dec 2026) spanning 24 Indian cities, 4 regions (North, West, South, East), 4 customer segments, and 4 product categories. Modeled summary pivot tables in Excel (₹60.03 Cr net revenue, ₹28.63 Cr profit, 47.69% profit margin, 7,252 units sold) and designed an interactive 2-page Power BI executive & profitability report.",
+    techTags: ["Excel", "Power BI", "DAX", "Pivot Tables", "Sales Analytics"],
+    links: { github: "", demo: "" },
+    dashboardType: "indiaSales",
+    powerbiPages: [
+      {
+        id: "sales-page-1",
+        buttonLabel: "Page 1 · Executive Overview",
+        title: "Page 1 — Executive Overview",
+        subtitle: "Orders, Units Sold, Net Revenue, City/Region/Category & Segment Mix, 2025 vs 2026 Trend",
+      },
+      {
+        id: "sales-page-2",
+        buttonLabel: "Page 2 · Profitability Investigation",
+        title: "Page 2 — Profitability Investigation",
+        subtitle: "Profit by City & Category, Regional Margin %, and Monthly Orders vs Profit Combo",
       },
     ],
     hasLivePowerBI: true,

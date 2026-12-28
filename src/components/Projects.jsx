@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   employeeDashboardDataset,
+  indiaSalesDashboardDataset,
   projects,
   restaurantDashboardDataset,
   socialLinks,
@@ -489,6 +490,135 @@ function aggregateRestaurantOrders(dataset, filters) {
     topFoodsByRev,
     topFoodsByOrders,
     foodTableRows: [...foodList].sort((a, b) => b.revenue - a.revenue),
+  }
+}
+
+const MONTH_SHORT_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+function formatYearMonthLabel(ym) {
+  const [yr, m] = ym.split('-')
+  const mIdx = Number(m) - 1
+  return `${MONTH_SHORT_LABELS[mIdx] || m} ${yr}`
+}
+
+function formatMillions(value) {
+  return `₹ ${(value / 1000000).toFixed(2)}M`
+}
+
+function aggregateIndiaSales(dataset, filters) {
+  const { regions, cities, segments, categories, records } = dataset
+
+  const netByCity = new Map()
+  const profitByCity = new Map()
+  const ordersByCat = new Map()
+  const profitByCat = new Map()
+  const netByRegion = new Map()
+  const profitByRegion = new Map()
+  const netBySegment = new Map()
+  const ordersByYm = new Map()
+  const profitByYm = new Map()
+  const ordersByMonth2025 = new Map()
+  const ordersByMonth2026 = new Map()
+
+  let totalOrders = 0
+  let totalUnits = 0
+  let totalNetRevenue = 0
+  let totalProfit = 0
+
+  const addTo = (map, key, val) => map.set(key, (map.get(key) || 0) + val)
+
+  for (const row of records) {
+    const [, yearMonth, regionIdx, cityIdx, segmentIdx, catIdx, , unitsSold, netRev, profit] = row
+    const year = yearMonth.slice(0, 4)
+    const monthNum = yearMonth.slice(5, 7)
+    const region = regions[regionIdx]
+    const city = cities[cityIdx]
+    const segment = segments[segmentIdx]
+    const category = categories[catIdx]
+
+    if (filters.year && year !== filters.year) continue
+    if (filters.yearMonth && yearMonth !== filters.yearMonth) continue
+    if (filters.monthNum && monthNum !== filters.monthNum) continue
+    if (filters.region && region !== filters.region) continue
+    if (filters.city && city !== filters.city) continue
+    if (filters.segment && segment !== filters.segment) continue
+    if (filters.category && category !== filters.category) continue
+
+    totalOrders += 1
+    totalUnits += unitsSold
+    totalNetRevenue += netRev
+    totalProfit += profit
+
+    addTo(netByCity, city, netRev)
+    addTo(profitByCity, city, profit)
+    addTo(ordersByCat, category, 1)
+    addTo(profitByCat, category, profit)
+    addTo(netByRegion, region, netRev)
+    addTo(profitByRegion, region, profit)
+    addTo(netBySegment, segment, netRev)
+    addTo(ordersByYm, yearMonth, 1)
+    addTo(profitByYm, yearMonth, profit)
+
+    if (year === '2025') addTo(ordersByMonth2025, monthNum, 1)
+    if (year === '2026') addTo(ordersByMonth2026, monthNum, 1)
+  }
+
+  const toSorted = (map) =>
+    Array.from(map.entries())
+      .map(([label, value]) => ({ label, value }))
+      .sort((a, b) => b.value - a.value)
+
+  const marginByRegion = Array.from(netByRegion.keys())
+    .map((region) => {
+      const nr = netByRegion.get(region) || 0
+      const pr = profitByRegion.get(region) || 0
+      return { label: region, value: nr > 0 ? (pr / nr) * 100 : 0 }
+    })
+    .sort((a, b) => b.value - a.value)
+
+  const monthSeriesCompare = MONTH_SHORT_LABELS.map((label, idx) => {
+    const mKey = String(idx + 1).padStart(2, '0')
+    return {
+      key: mKey,
+      label,
+      y2025: ordersByMonth2025.get(mKey) || 0,
+      y2026: ordersByMonth2026.get(mKey) || 0,
+    }
+  })
+
+  const allYearMonths = []
+  for (const yr of ['2025', '2026']) {
+    for (let m = 1; m <= 12; m += 1) {
+      allYearMonths.push(`${yr}-${String(m).padStart(2, '0')}`)
+    }
+  }
+
+  const yearMonthSeries = allYearMonths.map((ym) => ({
+    key: ym,
+    label: formatYearMonthLabel(ym),
+    orders: ordersByYm.get(ym) || 0,
+    profit: profitByYm.get(ym) || 0,
+  }))
+
+  return {
+    kpis: {
+      totalOrders,
+      totalUnits,
+      totalNetRevenue,
+      totalProfit,
+      avgOrderValue: totalOrders > 0 ? totalNetRevenue / totalOrders : 0,
+      profitMarginPct: totalNetRevenue > 0 ? (totalProfit / totalNetRevenue) * 100 : 0,
+    },
+    netByCity: toSorted(netByCity),
+    profitByCity: toSorted(profitByCity),
+    ordersByCat: toSorted(ordersByCat),
+    profitByCat: toSorted(profitByCat),
+    netByRegion: toSorted(netByRegion),
+    marginByRegion,
+    netBySegment: toSorted(netBySegment),
+    monthSeriesCompare,
+    yearMonthSeries,
+    allYearMonths,
   }
 }
 
@@ -980,7 +1110,7 @@ function DashboardShell({
               {title} · {activePage.title}
             </p>
             <p className="text-[11px] text-white/50">
-              Click any bar, slice, or slicer below to cross-filter all 3 pages live
+              Click any bar, slice, or slicer below to cross-filter all {pages.length} pages live
             </p>
           </div>
         </div>
@@ -1756,6 +1886,645 @@ function RestaurantAnalysisDashboard({ pages, activePageIdx, onSelectPage, onOpe
   )
 }
 
+function ScrollableCityBarChart({ title, subtitle, items, formatValue, formatShort, activeKey, onSelect }) {
+  const maxVal = Math.max(...items.map((d) => d.value), 1)
+
+  return (
+    <div className="rounded-lg bg-[#191919] border border-white/10 p-3.5 flex flex-col h-full min-h-[440px]">
+      <div className="mb-2.5 flex items-center justify-between gap-2">
+        <div>
+          <h4 className="text-xs font-bold text-white leading-tight">{title}</h4>
+          <p className="text-[11px] text-white/50">{subtitle}</p>
+        </div>
+        <span className="text-[10px] text-white/40 font-semibold">{items.length} cities</span>
+      </div>
+      <div className="flex flex-col gap-1.5 flex-1 justify-between overflow-y-auto pr-1">
+        {items.map((item) => {
+          const widthPct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 4 : 0)
+          const isSelected = activeKey === item.label
+          const isDimmed = activeKey && !isSelected
+
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => onSelect && onSelect(item.label)}
+              title={`${item.label}: ${formatValue(item.value)}`}
+              className={`flex items-center gap-2 text-left group cursor-pointer transition-opacity ${
+                isDimmed ? 'opacity-35 hover:opacity-75' : 'opacity-100'
+              }`}
+            >
+              <span className="w-24 shrink-0 text-[10px] text-white/75 truncate group-hover:text-white">
+                {item.label}
+              </span>
+              <div className="flex-1 h-2.5 bg-white/5 rounded overflow-hidden">
+                <div
+                  className={`h-full rounded transition-all duration-300 ${
+                    isSelected ? 'bg-[#ff2a2a]' : 'bg-[#3898ff] group-hover:bg-[#60adff]'
+                  }`}
+                  style={{ width: `${widthPct}%` }}
+                />
+              </div>
+              <span className="w-14 shrink-0 text-right text-[10px] font-semibold text-white/70 tabular-nums">
+                {formatShort(item.value)}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function MarginBarChart({ title, subtitle, items, activeKey, onSelect }) {
+  const maxVal = Math.max(...items.map((d) => d.value), 1)
+
+  return (
+    <ChartCard title={title} subtitle={subtitle}>
+      <div className="flex items-end gap-3 h-36 pt-4">
+        {items.map((item) => {
+          const heightPct = Math.max((item.value / maxVal) * 100, item.value > 0 ? 10 : 0)
+          const isSelected = activeKey === item.label
+          const isDimmed = activeKey && !isSelected
+
+          return (
+            <button
+              key={item.label}
+              type="button"
+              onClick={() => onSelect && onSelect(item.label)}
+              title={`${item.label}: ${item.value.toFixed(2)}%`}
+              className={`flex-1 min-w-0 flex flex-col items-center justify-end h-full group cursor-pointer transition-opacity ${
+                isDimmed ? 'opacity-35 hover:opacity-75' : 'opacity-100'
+              }`}
+            >
+              <span className="text-[10px] font-bold text-[#ff6b6b] group-hover:text-white mb-1 whitespace-nowrap">
+                {item.value.toFixed(1)}%
+              </span>
+              <div className="w-full flex-1 flex items-end justify-center">
+                <div
+                  className={`w-full max-w-[38px] rounded-t transition-all duration-300 ${
+                    isSelected
+                      ? 'bg-[#ff2a2a] shadow-[0_0_12px_rgba(255,42,42,0.45)]'
+                      : 'bg-[#3898ff] group-hover:bg-[#60adff]'
+                  }`}
+                  style={{ height: `${heightPct}%` }}
+                />
+              </div>
+              <span className="text-[10px] text-white/70 mt-1.5 font-semibold">{item.label}</span>
+            </button>
+          )
+        })}
+      </div>
+    </ChartCard>
+  )
+}
+
+function MultiYearOrdersLineChart({ title, subtitle, points, activeMonth, activeYear, onSelectMonth }) {
+  const [hoveredIdx, setHoveredIdx] = useState(null)
+  const width = 320
+  const height = 128
+  const padX = 16
+  const padTop = 14
+  const padBottom = 18
+
+  const show2025 = !activeYear || activeYear === '2025'
+  const show2026 = !activeYear || activeYear === '2026'
+
+  const allVals = []
+  points.forEach((p) => {
+    if (show2025) allVals.push(p.y2025)
+    if (show2026) allVals.push(p.y2026)
+  })
+  const maxVal = Math.max(...allVals, 1)
+  const minVal = Math.min(...allVals, 0)
+  const span = Math.max(maxVal - minVal, 1)
+
+  const xOf = (idx) => padX + (idx / Math.max(points.length - 1, 1)) * (width - padX * 2)
+  const yOf = (val) => height - padBottom - ((val - minVal) / span) * (height - padTop - padBottom)
+
+  const path2025 = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i)} ${yOf(p.y2025)}`).join(' ')
+  const path2026 = points.map((p, i) => `${i === 0 ? 'M' : 'L'} ${xOf(i)} ${yOf(p.y2026)}`).join(' ')
+  const activePt = hoveredIdx !== null ? points[hoveredIdx] : points.find((p) => p.key === activeMonth)
+
+  return (
+    <ChartCard title={title} subtitle={subtitle}>
+      <div className="my-auto">
+        <div className="flex items-center gap-3 text-[10px] mb-1">
+          {show2025 && (
+            <span className="inline-flex items-center gap-1.5 text-white/75">
+              <span className="w-2.5 h-0.5 bg-[#10b981] inline-block rounded" />
+              2025
+            </span>
+          )}
+          {show2026 && (
+            <span className="inline-flex items-center gap-1.5 text-white/75">
+              <span className="w-2.5 h-0.5 bg-[#a855f7] inline-block rounded border-b border-dashed border-[#a855f7]" />
+              2026
+            </span>
+          )}
+          <span className="ml-auto text-white/80 font-semibold truncate">
+            {activePt
+              ? `${activePt.label}: ${show2025 ? `2025=${activePt.y2025}` : ''}${
+                  show2025 && show2026 ? ' · ' : ''
+                }${show2026 ? `2026=${activePt.y2026}` : ''}`
+              : 'Click month to filter'}
+          </span>
+        </div>
+
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-36 overflow-visible">
+          {show2025 && (
+            <path d={path2025} fill="none" stroke="#10b981" strokeWidth="2.1" strokeLinejoin="round" />
+          )}
+          {show2026 && (
+            <path
+              d={path2026}
+              fill="none"
+              stroke="#a855f7"
+              strokeWidth="2.1"
+              strokeDasharray="4 2.5"
+              strokeLinejoin="round"
+            />
+          )}
+          {points.map((p, idx) => {
+            const x = xOf(idx)
+            const isSelected = activeMonth === p.key
+            const isHovered = hoveredIdx === idx
+            const isActive = isSelected || isHovered
+            return (
+              <g
+                key={p.key}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() => setHoveredIdx(null)}
+                onClick={() => onSelectMonth && onSelectMonth(p.key)}
+                className="cursor-pointer"
+              >
+                <rect x={x - 10} y={padTop - 4} width={20} height={height - padTop - padBottom + 8} fill="transparent" />
+                {isActive && (
+                  <line
+                    x1={x}
+                    y1={padTop}
+                    x2={x}
+                    y2={height - padBottom}
+                    stroke="#ff2a2a"
+                    strokeWidth="1"
+                    strokeOpacity="0.45"
+                  />
+                )}
+                {show2025 && (
+                  <circle
+                    cx={x}
+                    cy={yOf(p.y2025)}
+                    r={isActive ? 4 : 2.3}
+                    fill={isSelected ? '#ff2a2a' : '#10b981'}
+                  />
+                )}
+                {show2026 && (
+                  <circle
+                    cx={x}
+                    cy={yOf(p.y2026)}
+                    r={isActive ? 4 : 2.3}
+                    fill={isSelected ? '#ff2a2a' : '#a855f7'}
+                  />
+                )}
+                <text
+                  x={x}
+                  y={height - 3}
+                  textAnchor="middle"
+                  className={`text-[8px] ${isSelected ? 'fill-[#ff6b6b] font-bold' : 'fill-white/50'}`}
+                >
+                  {p.label}
+                </text>
+              </g>
+            )
+          })}
+        </svg>
+      </div>
+    </ChartCard>
+  )
+}
+
+function OrdersProfitComboChart({ title, subtitle, points, activeYearMonth, onSelectYearMonth }) {
+  const [hoveredIdx, setHoveredIdx] = useState(null)
+  const width = 640
+  const height = 165
+  const padLeft = 28
+  const padRight = 38
+  const padTop = 14
+  const padBottom = 30
+  const chartW = width - padLeft - padRight
+  const chartH = height - padTop - padBottom
+
+  const maxOrders = Math.max(...points.map((p) => p.orders), 1)
+  const maxProfit = Math.max(...points.map((p) => p.profit), 1)
+  const stepW = chartW / Math.max(points.length, 1)
+  const barW = Math.max(stepW * 0.56, 4)
+
+  const xCenter = (idx) => padLeft + idx * stepW + stepW / 2
+  const yOrders = (val) => padTop + chartH - (val / maxOrders) * chartH
+  const yProfit = (val) => padTop + chartH - (val / maxProfit) * chartH
+
+  const linePath = points
+    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${xCenter(i)} ${yProfit(p.profit)}`)
+    .join(' ')
+  const activePt = hoveredIdx !== null ? points[hoveredIdx] : points.find((p) => p.key === activeYearMonth)
+
+  return (
+    <ChartCard title={title} subtitle={subtitle} className="min-h-[245px]">
+      <div className="my-auto">
+        <div className="flex flex-wrap items-center gap-3 text-[10px] mb-1.5">
+          <span className="inline-flex items-center gap-1.5 text-white/75">
+            <span className="w-2.5 h-2.5 bg-[#3898ff] inline-block rounded-sm" />
+            Total Orders (left)
+          </span>
+          <span className="inline-flex items-center gap-1.5 text-white/75">
+            <span className="w-2.5 h-0.5 bg-[#ff5c5c] inline-block rounded" />
+            Total Profit (right)
+          </span>
+          <span className="ml-auto text-white/85 font-semibold truncate">
+            {activePt
+              ? `${activePt.label}: ${activePt.orders} orders · ${formatMillions(activePt.profit)} profit`
+              : 'Click any month bar to cross-filter'}
+          </span>
+        </div>
+
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-44 overflow-visible">
+          {/* Horizontal gridlines */}
+          {[0, 0.5, 1].map((ratio) => {
+            const y = padTop + chartH - ratio * chartH
+            return (
+              <g key={ratio}>
+                <line x1={padLeft} y1={y} x2={width - padRight} y2={y} stroke="rgba(255,255,255,0.07)" />
+                <text x={padLeft - 5} y={y + 3} textAnchor="end" className="fill-white/45 text-[8px]">
+                  {Math.round(maxOrders * ratio)}
+                </text>
+                <text x={width - padRight + 5} y={y + 3} textAnchor="start" className="fill-[#ff8a8a]/70 text-[8px]">
+                  {`${((maxProfit * ratio) / 1000000).toFixed(0)}M`}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Order bars */}
+          {points.map((p, idx) => {
+            const cx = xCenter(idx)
+            const yTop = yOrders(p.orders)
+            const bH = Math.max(padTop + chartH - yTop, p.orders > 0 ? 2 : 0)
+            const isSelected = activeYearMonth === p.key
+            const isDimmed = activeYearMonth && !isSelected
+
+            return (
+              <g
+                key={p.key}
+                onMouseEnter={() => setHoveredIdx(idx)}
+                onMouseLeave={() => setHoveredIdx(null)}
+                onClick={() => onSelectYearMonth && onSelectYearMonth(p.key)}
+                className="cursor-pointer"
+              >
+                <rect
+                  x={cx - barW / 2}
+                  y={yTop}
+                  width={barW}
+                  height={bH}
+                  rx={2}
+                  fill={isSelected ? '#ff2a2a' : '#3898ff'}
+                  opacity={isDimmed ? 0.3 : hoveredIdx === idx ? 0.95 : 0.78}
+                />
+                <text
+                  x={cx}
+                  y={height - 14}
+                  textAnchor="middle"
+                  className={`text-[7.5px] ${isSelected ? 'fill-[#ff6b6b] font-bold' : 'fill-white/55'}`}
+                >
+                  {p.label.slice(0, 3)}
+                </text>
+                <text x={cx} y={height - 5} textAnchor="middle" className="fill-white/35 text-[7px]">
+                  {p.label.slice(4)}
+                </text>
+              </g>
+            )
+          })}
+
+          {/* Profit line */}
+          <path d={linePath} fill="none" stroke="#ff5c5c" strokeWidth="2" strokeLinejoin="round" className="pointer-events-none" />
+          {points.map((p, idx) => {
+            const isActive = hoveredIdx === idx || activeYearMonth === p.key
+            return (
+              <circle
+                key={`${p.key}-pt`}
+                cx={xCenter(idx)}
+                cy={yProfit(p.profit)}
+                r={isActive ? 3.8 : 2.1}
+                fill={isActive ? '#ffffff' : '#ff5c5c'}
+                stroke="#ff5c5c"
+                strokeWidth="1.2"
+                className="pointer-events-none"
+              />
+            )
+          })}
+        </svg>
+      </div>
+    </ChartCard>
+  )
+}
+
+function IndiaSalesDashboard({ pages, activePageIdx, onSelectPage, onOpenModal, isModal = false }) {
+  const [filters, setFilters] = useState({
+    year: '',
+    yearMonth: '',
+    monthNum: '',
+    region: '',
+    city: '',
+    segment: '',
+    category: '',
+  })
+
+  const toggleFilter = (key, value) => {
+    setFilters((prev) => ({
+      ...prev,
+      [key]: prev[key] === value ? '' : value,
+    }))
+  }
+
+  const clearFilters = () =>
+    setFilters({
+      year: '',
+      yearMonth: '',
+      monthNum: '',
+      region: '',
+      city: '',
+      segment: '',
+      category: '',
+    })
+
+  const hasActiveFilter = Object.values(filters).some(Boolean)
+  const summary = useMemo(() => aggregateIndiaSales(indiaSalesDashboardDataset, filters), [filters])
+
+  const slicers =
+    activePageIdx === 0 ? (
+      <>
+        <select
+          aria-label="Filter by Year"
+          value={filters.year}
+          onChange={(e) => setFilters((prev) => ({ ...prev, year: e.target.value, yearMonth: '' }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Years</option>
+          <option value="2025">2025</option>
+          <option value="2026">2026</option>
+        </select>
+
+        <select
+          aria-label="Filter by Region"
+          value={filters.region}
+          onChange={(e) => setFilters((prev) => ({ ...prev, region: e.target.value }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Regions</option>
+          {indiaSalesDashboardDataset.regions.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by Customer Segment"
+          value={filters.segment}
+          onChange={(e) => setFilters((prev) => ({ ...prev, segment: e.target.value }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Segments</option>
+          {indiaSalesDashboardDataset.segments.map((s) => (
+            <option key={s} value={s}>
+              {s}
+            </option>
+          ))}
+        </select>
+      </>
+    ) : (
+      <>
+        <select
+          aria-label="Filter by Year Month"
+          value={filters.yearMonth}
+          onChange={(e) => setFilters((prev) => ({ ...prev, yearMonth: e.target.value, year: '', monthNum: '' }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Months</option>
+          {summary.allYearMonths.map((ym) => (
+            <option key={ym} value={ym}>
+              {formatYearMonthLabel(ym)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by City"
+          value={filters.city}
+          onChange={(e) => setFilters((prev) => ({ ...prev, city: e.target.value }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Cities</option>
+          {indiaSalesDashboardDataset.cities.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by Region"
+          value={filters.region}
+          onChange={(e) => setFilters((prev) => ({ ...prev, region: e.target.value }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Regions</option>
+          {indiaSalesDashboardDataset.regions.map((r) => (
+            <option key={r} value={r}>
+              {r}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter by Category"
+          value={filters.category}
+          onChange={(e) => setFilters((prev) => ({ ...prev, category: e.target.value }))}
+          className="px-2.5 py-1 rounded-lg bg-[#222] border border-white/15 text-[11px] font-semibold text-white focus:outline-none focus:border-[#ff2a2a]"
+        >
+          <option value="">All Categories</option>
+          {indiaSalesDashboardDataset.categories.map((c) => (
+            <option key={c} value={c}>
+              {c}
+            </option>
+          ))}
+        </select>
+      </>
+    )
+
+  return (
+    <DashboardShell
+      title="INDIA SALES PERFORMANCE DASHBOARD"
+      footerSummary="1,200 Orders · 24 Cities · 4 Regions · Jan 2025–Dec 2026 · Excel & Power BI"
+      pages={pages}
+      activePageIdx={activePageIdx}
+      onSelectPage={onSelectPage}
+      slicers={slicers}
+      hasActiveFilter={hasActiveFilter}
+      onClearFilters={clearFilters}
+      onOpenModal={isModal ? null : onOpenModal}
+    >
+      {activePageIdx === 0 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'TOTAL ORDERS',
+                value: summary.kpis.totalOrders.toLocaleString('en-IN'),
+                hint: '2025–2026 orders',
+              },
+              {
+                label: 'TOTAL UNITS SOLD',
+                value: summary.kpis.totalUnits.toLocaleString('en-IN'),
+                hint: 'Across 16 products',
+              },
+              {
+                label: 'TOTAL NET REVENUE',
+                value: formatINR(summary.kpis.totalNetRevenue, 1),
+                hint: formatMillions(summary.kpis.totalNetRevenue),
+              },
+              {
+                label: 'AVERAGE ORDER VALUE',
+                value: formatINR(summary.kpis.avgOrderValue, 2),
+                hint: 'Net Revenue / Orders',
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <div className="lg:col-span-4">
+              <ScrollableCityBarChart
+                title="Total Net Revenue by City"
+                subtitle="Click any city to filter"
+                items={summary.netByCity}
+                formatValue={(v) => formatINR(v, 2)}
+                formatShort={(v) => `₹${(v / 1000000).toFixed(1)}M`}
+                activeKey={filters.city}
+                onSelect={(val) => toggleFilter('city', val)}
+              />
+            </div>
+
+            <div className="lg:col-span-8 grid grid-cols-1 md:grid-cols-2 gap-3">
+              <HorizontalBarChart
+                title="Total Orders by Category"
+                subtitle="Count of Order ID"
+                items={summary.ordersByCat}
+                formatValue={(v) => `${v} orders`}
+                activeKey={filters.category}
+                onSelect={(val) => toggleFilter('category', val)}
+              />
+              <HorizontalBarChart
+                title="Total Net Revenue by Region"
+                subtitle="India regional split"
+                items={summary.netByRegion}
+                formatValue={(v) => formatINR(v, 2)}
+                activeKey={filters.region}
+                onSelect={(val) => toggleFilter('region', val)}
+              />
+              <PieOrDonutChart
+                title="Total Net Revenue by Customer Segment"
+                subtitle="Share of net revenue"
+                items={summary.netBySegment}
+                formatValue={(v) => formatINR(v, 2)}
+                innerRadius={28}
+                centerLabel={`${(summary.kpis.totalNetRevenue / 1000000).toFixed(1)}M`}
+                activeKey={filters.segment}
+                onSelect={(val) => toggleFilter('segment', val)}
+              />
+              <MultiYearOrdersLineChart
+                title="Total Orders by Month and Year"
+                subtitle="2025 vs 2026 monthly velocity"
+                points={summary.monthSeriesCompare}
+                activeMonth={filters.monthNum}
+                activeYear={filters.year}
+                onSelectMonth={(mKey) => toggleFilter('monthNum', mKey)}
+              />
+            </div>
+          </div>
+        </>
+      )}
+
+      {activePageIdx === 1 && (
+        <>
+          <KpiGrid
+            items={[
+              {
+                label: 'TOTAL NET REVENUE',
+                value: formatINR(summary.kpis.totalNetRevenue, 1),
+                hint: formatMillions(summary.kpis.totalNetRevenue),
+              },
+              {
+                label: 'TOTAL PROFIT',
+                value: formatINR(summary.kpis.totalProfit, 2),
+                hint: formatMillions(summary.kpis.totalProfit),
+              },
+              {
+                label: 'AVERAGE ORDER VALUE',
+                value: formatINR(summary.kpis.avgOrderValue, 2),
+                hint: 'Net Revenue / Orders',
+              },
+              {
+                label: 'PROFIT MARGIN (%)',
+                value: `${summary.kpis.profitMarginPct.toFixed(2)}%`,
+                hint: 'Total Profit / Net Revenue',
+              },
+            ]}
+          />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-3">
+            <div className="lg:col-span-4">
+              <ScrollableCityBarChart
+                title="Total Profit by City"
+                subtitle="Click any city to filter"
+                items={summary.profitByCity}
+                formatValue={(v) => formatINR(v, 2)}
+                formatShort={(v) => `₹${(v / 1000000).toFixed(1)}M`}
+                activeKey={filters.city}
+                onSelect={(val) => toggleFilter('city', val)}
+              />
+            </div>
+
+            <div className="lg:col-span-8 flex flex-col gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <MarginBarChart
+                  title="Profit Margin (%) by Region"
+                  subtitle="Click any region to filter"
+                  items={summary.marginByRegion}
+                  activeKey={filters.region}
+                  onSelect={(val) => toggleFilter('region', val)}
+                />
+                <HorizontalBarChart
+                  title="Total Profit by Category"
+                  subtitle="Services, Software, Hardware & Accessories"
+                  items={summary.profitByCat}
+                  formatValue={(v) => formatINR(v, 2)}
+                  activeKey={filters.category}
+                  onSelect={(val) => toggleFilter('category', val)}
+                />
+              </div>
+
+              <OrdersProfitComboChart
+                title="Total Orders and Total Profit by Year Month"
+                subtitle="Jan 2025 – Dec 2026 (24-month trend)"
+                points={summary.yearMonthSeries}
+                activeYearMonth={filters.yearMonth}
+                onSelectYearMonth={(ym) => toggleFilter('yearMonth', ym)}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </DashboardShell>
+  )
+}
+
 function ProjectCard({ project, aosDelay }) {
   const [activePageIdx, setActivePageIdx] = useState(0)
   const [modalOpen, setModalOpen] = useState(false)
@@ -1779,6 +2548,17 @@ function ProjectCard({ project, aosDelay }) {
     if (project.dashboardType === 'employee') {
       return (
         <EmployeePerformanceDashboard
+          pages={powerbiPages}
+          activePageIdx={activePageIdx}
+          onSelectPage={setActivePageIdx}
+          onOpenModal={() => setModalOpen(true)}
+          isModal={isModal}
+        />
+      )
+    }
+    if (project.dashboardType === 'indiaSales') {
+      return (
+        <IndiaSalesDashboard
           pages={powerbiPages}
           activePageIdx={activePageIdx}
           onSelectPage={setActivePageIdx}
